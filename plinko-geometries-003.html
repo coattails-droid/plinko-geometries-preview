@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plinko Geometries — Study 003</title>
+<style>
+  html,body{margin:0;padding:0;background:#0d0708}
+  canvas{display:block;width:100vw;height:100vw;max-width:720px;max-height:720px}
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="720"></canvas>
+<script>
+/* PLINKO GEOMETRIES — STUDY 003 (Calvin, seeded 2026-12-23/24)
+   Branches from Study 002 — the Sporadic mosaic field opened at
+   the dots, colours, wrap rules and physics are 002's except
+   where the deltas below say otherwise. FIVE deltas, all
+   Calvin's:
+
+   DELTA 1 — THE POINT DEAL IS 4-10 (his words: "Lets take it
+   from 9-19 points to 4-10 points"). Sporadic v20 deals 9-19
+   base points per pass (a range from Sporadic study 067); 002
+   fixed the deal at 6. Here the base point count is DEALT FRESH
+   ON EVERY REPOSITION, uniform in 4..10 inclusive, and the
+   total dot count is that count x RP (the pinwheel count is
+   still dealt once per sim, even 6/8/10/12, held fixed across
+   re-deals so the field's symmetry family is stable). Because
+   the count varies, re-deals handle added/dropped dots the
+   Sporadic way (v20's morph): added dots are born at the field
+   centre and glide out to their seats during the ~1s morph,
+   fading in; dropped dots glide into the centre and fade out;
+   surviving dots glide seat-to-seat as in 002.
+
+   DELTA 2 — BORDER EDGES OMITTED (his words: the border edge
+   lines "tend to block out the falling ball"). Every Delaunay
+   edge on the convex hull / outer border of the dot field is
+   dropped — neither drawn nor collided. Interior mosaic edges
+   are unchanged, the frame edges stay wrap-only (no bumper
+   lines at the frame border either), and with no rim ring
+   left to protect, 002's looser 13px third-dot intrusion
+   exemption for hull edges is gone too: every kept edge is
+   held to the full OPEN_R + 2 threshold.
+
+   DELTA 3 — THE CENTRE BLOOM (his pick: "A bloom ripples out
+   from the center through the whole mosaic"). When a ball's
+   centre passes within the ball's own radius (11px) of the
+   frame's exact centre, a bloom wavefront expands from the
+   centre through the whole mosaic: dots and lines flare in
+   their own palette colours in sequence, ordered by their
+   distance from the centre as the wave passes them, then
+   settle back. The wave crosses the field and finishes in
+   ~2.5s. VISUAL ONLY — it changes no physics, no bumper
+   positions, and never triggers a re-deal. Each ball re-arms
+   only after it has left the centre zone, so one pass through
+   the centre is exactly one bloom.
+
+   DELTA 4 — THREE BALLS, AND THE LOOP WAITS FOR ALL THREE
+   (his words: "add two more balls to the drop and have the
+   loop wait to trigger until all three balls reach the
+   bottom"). Three independent physics balls drop, staggered
+   in entry position and height. Balls do NOT collide with
+   each other — they pass through one another; each interacts
+   only with the bumper lines. A ball that falls through the
+   bottom wraps back in at the top and keeps playing, but by
+   itself it triggers nothing: the bumper reposition fires
+   only when ALL THREE balls have fallen through the bottom
+   at least once since the last reposition, and the per-round
+   flags then reset.
+
+   DELTA 5 — STRONGER BUMPERS (his words: "increase the bumper
+   push strength a bit"): the pinball solenoid's minimum
+   outgoing speed on any touch is 200 px/s, up from 150 in
+   001/002. Reflection, restitution 0.84 and the 700 px/s
+   clamp are unchanged.
+
+   THE FIELD (002, unchanged): the Sporadic mosaic from the
+   locked Radiolaria v20 source — seeded base points (one near
+   the centre, the rest stratified in radius out to the v20
+   reach of 0.4715 of the frame) pinwheeled into room dots, a
+   Bowyer-Watson Delaunay triangulation over them, its unique
+   triangle edges the mosaic linework, with v20's safety net
+   joining any orphan dot to its nearest connected neighbour.
+   No crystal, no panes, no bloom timing of Sporadic's own:
+   the mosaic is the permanent bumper field, at full strength
+   the whole time. Each deal is rotated so the outermost point
+   casts a copy at angle 0 and at 180 degrees.
+
+   OPEN AT THE DOTS (002, unchanged): every kept edge is drawn
+   AND collided as a segment stopped short of its endpoint
+   dots, with 001's angle-aware end offsets — at each dot every
+   segment ends OPEN_R / sin(half the tightest angle to a
+   neighbouring segment) back from the dot (capped), so the
+   opening ACROSS every corner is about 2*OPEN_R = 40px
+   whatever the corner's angle, comfortably wider than the
+   ball's 22px diameter. The balls pass through at the dots
+   while mid-span the lines are solid bumpers. An edge that
+   would pass within OPEN_R + 2 of a THIRD dot is refused at
+   deal time, so no segment body can intrude into another
+   dot's opening. Edges shorter than the two clips leave no
+   stub at all (their dots' openings simply merge). Dots are
+   markers, not colliders — no dot collision.
+
+   THE FIELD BREATHES (002, unchanged): every dot drifts on
+   slow phase-shifted sines (±7px, 23s/17s periods — the
+   Sporadic room's own habit), so no pocket in the web can
+   hold a ball in a stable bouncing cycle.
+
+   The balls are free physics (gravity, velocity, restitution,
+   the solenoid kick), all four frame edges wrap centre-based,
+   and the ONLY reposition trigger is the all-three loop of
+   delta 4. Palette from sporadic-radiolaria-v20.html (locked):
+   PAL = #b6ff00 #00ff66 #00f0ff #2e6bff #8b2bff #ff2bd6,
+   room/background #0d0708, cream #e8e2d4. Seeded RNG (mulberry32,
+   fixed seed) — the deal sequence is reproducible. Physics
+   substepped at 480 Hz so the balls cannot tunnel. Two URL
+   parameters exist only to stage stills: ?bloom= places a ball
+   at the centre so the real centre-zone rule fires (the
+   shipped study triggers the bloom by that rule alone), and
+   ?still=1 holds the pre-stepped frame instead of animating. */
+'use strict';
+
+var W = 720, H = 720;
+var PAL = [[182,255,0],[0,255,102],[0,240,255],[46,107,255],[139,43,255],[255,43,214]];
+var ROOM = '#0d0708', CREAM = '#e8e2d4';
+var SEED = 20261224;
+
+/* physics constants — Study 001's, unchanged */
+var GRAV = 560;          /* px/s^2 */
+var REST = 0.84;         /* restitution on segment bounce */
+var BUMPER_OUT = 200;    /* pinball bumper solenoid: any touch fires the
+                            ball back along the normal at at least this
+                            speed, so the ball can never settle in a cup
+                            (150 in 001/002; raised for Study 003, delta 5) */
+var BALL_R = 11;         /* ball diameter 22 */
+var MORPH_S = 1.0;       /* bumper glide time after a loop-triggered re-deal */
+var SUB_H = 1 / 480;     /* physics substep */
+var BLOOM_SPEED = 190;   /* centre bloom wavefront, px/s (delta 3) */
+var BLOOM_W = 110;       /* bloom wave band width, px */
+var BLOOM_END = 2.6;     /* bloom is over by this many seconds */
+
+/* the mosaic field */
+var MAXR = W * 0.4715;   /* v20's room reach: 0.4715 of the frame (136) */
+var BASE_LO = 4, BASE_HI = 10;  /* Calvin's point deal: the base point count is
+                            dealt fresh on EVERY reposition, uniform in
+                            4..10 inclusive (Study 003, delta 1) */
+var OPEN_R = 20;         /* clear-disc radius at every dot: the opening
+                            is 2*OPEN_R = 40px vs the ball's 22px */
+var WANDER = 7;          /* the field breathes: each dot drifts ±7px on
+                            slow phase-shifted sines (001's constant and
+                            the Sporadic room's habit), so no pocket in
+                            the web can hold the ball in a stable cycle */
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* Sporadic v20's colour mix, same rate: each point's dealt palette
+   index crossfades slowly through the six neons, desynchronised. */
+function pcolMix(k, ci, ct){
+  var f = (ci + ct * 0.364 + k * 0.61) % 6; if (f < 0) f += 6;
+  var i0 = Math.floor(f), fr = f - i0; fr = fr * fr * (3 - 2 * fr);
+  var c1 = PAL[i0], c2 = PAL[(i0 + 1) % 6];
+  return [Math.round(c1[0] + (c2[0] - c1[0]) * fr),
+          Math.round(c1[1] + (c2[1] - c1[1]) * fr),
+          Math.round(c1[2] + (c2[2] - c1[2]) * fr)];
+}
+function smooth(t){ return t * t * (3 - 2 * t); }
+
+/* v20's Delaunay mosaic (mosaicSheet, study 123), ported verbatim in
+   structure: Bowyer-Watson from one huge scaffolding triangle, the
+   unique triangle edges are the mosaic, and any dot a degenerate
+   seating leaves tileless joins its nearest connected neighbour. */
+function delaunayEdges(pts){
+  var cx = W / 2, cy = H / 2, n2 = pts.length;
+  var R2 = W * 20;
+  var all = pts.concat([[cx - R2, cy - R2 / 2], [cx + R2, cy - R2 / 2], [cx, cy + R2]]);
+  var tris = [[n2, n2 + 1, n2 + 2]];
+  function inCirc(t, p){
+    var a = all[t[0]], b = all[t[1]], c = all[t[2]];
+    var d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    if (Math.abs(d) < 1e-9) return false;
+    var a2 = a[0] * a[0] + a[1] * a[1], b2 = b[0] * b[0] + b[1] * b[1], c2 = c[0] * c[0] + c[1] * c[1];
+    var ux = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d;
+    var uy = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
+    var r2 = (a[0] - ux) * (a[0] - ux) + (a[1] - uy) * (a[1] - uy);
+    var p2 = (p[0] - ux) * (p[0] - ux) + (p[1] - uy) * (p[1] - uy);
+    return p2 < r2 * (1 - 1e-10); /* a dot exactly on the circle leaves the tiles standing (v20) */
+  }
+  for (var ii = 0; ii < n2; ii++){
+    var bad = [], keep = [];
+    for (var ti = 0; ti < tris.length; ti++) (inCirc(tris[ti], all[ii]) ? bad : keep).push(tris[ti]);
+    var edgeCount = {}, edgeOf = {};
+    for (var bi2 = 0; bi2 < bad.length; bi2++){
+      for (var ei4 = 0; ei4 < 3; ei4++){
+        var u = bad[bi2][ei4], v = bad[bi2][(ei4 + 1) % 3];
+        var key = Math.min(u, v) + '_' + Math.max(u, v);
+        edgeCount[key] = (edgeCount[key] || 0) + 1; edgeOf[key] = [u, v];
+      }
+    }
+    tris = keep;
+    for (var kk3 in edgeCount){
+      if (edgeCount[kk3] !== 1) continue;
+      var e = edgeOf[kk3];
+      var cross = (all[e[1]][0] - all[e[0]][0]) * (all[ii][1] - all[e[0]][1]) - (all[e[1]][1] - all[e[0]][1]) * (all[ii][0] - all[e[0]][0]);
+      if (Math.abs(cross) < 1e-7) continue; /* collinear along a symmetry ray */
+      tris.push([e[0], e[1], ii]);
+    }
+  }
+  tris = tris.filter(function(t){ return t[0] < n2 && t[1] < n2 && t[2] < n2; });
+  var seen2 = {}, edges = [], deg = new Array(n2).fill(0);
+  for (var tj = 0; tj < tris.length; tj++){
+    for (var ej = 0; ej < 3; ej++){
+      var u2 = tris[tj][ej], v2 = tris[tj][(ej + 1) % 3];
+      var key2 = Math.min(u2, v2) + '_' + Math.max(u2, v2);
+      if (seen2[key2]) continue;
+      seen2[key2] = 1; edges.push([u2, v2]); deg[u2]++; deg[v2]++;
+    }
+  }
+  for (var di = 0; di < n2; di++){
+    if (deg[di] > 0) continue;
+    var bI2 = -1, bD2 = Infinity;
+    for (var dj = 0; dj < n2; dj++){ if (dj === di || deg[dj] === 0) continue;
+      var ex3 = pts[dj][0] - pts[di][0], ey3 = pts[dj][1] - pts[di][1], ed3 = ex3 * ex3 + ey3 * ey3;
+      if (ed3 < bD2){ bD2 = ed3; bI2 = dj; }
+    }
+    if (bI2 >= 0){ edges.push([di, bI2]); deg[di]++; deg[bI2]++; }
+  }
+  return edges;
+}
+
+function createSim(seed, opts){
+  opts = opts || {};
+  var G = (typeof opts.grav === 'number') ? opts.grav : GRAV; /* test hooks only; default physics untouched */
+  var WA = (typeof opts.wander === 'number') ? opts.wander : WANDER;
+  var rng = mulberry32(seed);
+  function rr(a, b){ return a + (b - a) * rng(); }
+
+  /* the pinwheel count, dealt once per sim from v20's range (135:
+     6 through 12 rotations, unmirrored) — even counts only, so the
+     rim alignment below can stand a copy at both 0 and 180 degrees.
+     Held fixed across re-deals so every dot keeps its identity
+     through the glide, as in 001. */
+  var RP = 2 * (3 + Math.floor(rr(0, 4)));
+
+  var sim = {
+    t: 0, ct: 0, RP: RP,
+    dots: [],       /* {x,y, mx,my, fx,fy, tx,ty, ci, wp,wq, al,alF,fin} — m = morph
+                       position (f=from, t=target of the current glide);
+                       x,y = m + the dot's wander offset, recomputed
+                       every substep; collisions and drawing read x,y */
+    segs: [],       /* [i, j] mosaic edges — every drawn one is a live bumper */
+    segOff: [],     /* per-segment end clips: [OPEN_R, OPEN_R] */
+    morphT: MORPH_S,
+    balls: [],      /* three independent physics balls (delta 4):
+                       {x,y,vx,vy, live, passed (bottom pass this round),
+                        cArm (centre-bloom trigger armed)} */
+    bloomT: -1,     /* centre bloom clock; -1 = no bloom running (delta 3) */
+    nBase: 0,       /* the current deal's base point count (4..10) */
+    dying: [],      /* dropped dots gliding into the centre, fading out */
+    counts: { bounces: 0, bottomWraps: 0, topWraps: 0, sideWraps: 0, repositions: 0, centers: 0 },
+    stats: { mosaicEdges: 0, refusedThird: 0, shortEdges: 0, hullDropped: 0 }
+  };
+
+  /* deal the base points and pinwheel them into the room, v20-style:
+     each base point casts RP copies at its own radius, stepped
+     2pi/RP apart, the whole field fitted inside MAXR of centre.
+     Deals are retried (same seeded stream) until no two placed dots
+     sit closer than 18px, so the Delaunay seats cleanly. */
+  function dealPositions(nBase){
+    var best = null, bestMin = -1, tries = 0;
+    while (tries < 80){
+      tries++;
+      var base = [], i;
+      base.push({ r: rr(38, 60), a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      for (i = 1; i < nBase - 1; i++){
+        base.push({ r: MAXR * (0.30 + 0.58 * (i - 1 + rr(0, 1)) / (nBase - 2)),
+                    a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      }
+      /* the outermost point, dealt near the v20 reach; the whole
+         deal is then rotated so this point's pinwheel casts a copy
+         at angle 0 (and, RP being even, at 180) — rim dots standing
+         at the frame's sides, guarding the gutters */
+      base.push({ r: MAXR * (0.95 + 0.05 * rr(0, 1)), a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      var rot = -base[nBase - 1].a;
+      for (i = 0; i < nBase; i++) base[i].a += rot;
+      var pts = [], cis = [];
+      for (i = 0; i < nBase; i++){
+        for (var kk = 0; kk < RP; kk++){
+          var a1 = base[i].a + kk * (6.2831853 / RP);
+          pts.push([W / 2 + base[i].r * Math.cos(a1), H / 2 + base[i].r * Math.sin(a1)]);
+          cis.push(base[i].ci);
+        }
+      }
+      var minD = Infinity;
+      for (i = 0; i < pts.length; i++) for (var j = i + 1; j < pts.length; j++){
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], d = dx * dx + dy * dy;
+        if (d < minD) minD = d;
+      }
+      minD = Math.sqrt(minD);
+      if (minD > bestMin){ bestMin = minD; best = { pts: pts, cis: cis }; }
+      if (minD >= 18) break;
+    }
+    best.nBase = nBase;
+    return best;
+  }
+
+  function segDist(px, py, A, B){ /* distance from a point to a segment span */
+    var abx = B[0] - A[0], aby = B[1] - A[1];
+    var len2 = abx * abx + aby * aby;
+    var u = len2 < 1e-9 ? 0 : ((px - A[0]) * abx + (py - A[1]) * aby) / len2;
+    u = u < 0 ? 0 : (u > 1 ? 1 : u);
+    var qx = A[0] + abx * u, qy = A[1] + aby * u;
+    return Math.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy));
+  }
+
+  /* build the bumper web from a dealt field: Delaunay mosaic edges,
+     minus the border (hull) edges (Study 003: omitted entirely —
+     neither drawn nor collided), minus any edge whose span would
+     pass within OPEN_R + 2 of a third dot (it would intrude into
+     that dot's opening), with v20's orphan safety net re-applied
+     under the same rules. */
+  function buildSegs(pts){
+    var edges = delaunayEdges(pts), i, j;
+    sim.stats.mosaicEdges = edges.length;
+    /* border (hull) edges — every other dot on one side of their
+       line — are OMITTED in Study 003 (Calvin: they tend to block
+       out the falling ball): dropped from drawing AND collision,
+       so the intrusion rule below needs no rim exemption either */
+    function isBorder(e){
+      var A = pts[e[0]], B = pts[e[1]], pos = false, neg = false;
+      for (var j2 = 0; j2 < pts.length; j2++){
+        if (j2 === e[0] || j2 === e[1]) continue;
+        var cr = (B[0] - A[0]) * (pts[j2][1] - A[1]) - (B[1] - A[1]) * (pts[j2][0] - A[0]);
+        if (cr > 1e-6) pos = true; else if (cr < -1e-6) neg = true;
+        if (pos && neg) return false;
+      }
+      return true;
+    }
+    function intrudes(e){
+      for (var d = 0; d < pts.length; d++){
+        if (d === e[0] || d === e[1]) continue;
+        if (segDist(pts[d][0], pts[d][1], pts[e[0]], pts[e[1]]) < OPEN_R + 2) return true;
+      }
+      return false;
+    }
+    var segs = [], deg = pts.map(function(){ return 0; });
+    sim.stats.hullDropped = 0;
+    for (i = 0; i < edges.length; i++){
+      if (isBorder(edges[i])){ sim.stats.hullDropped++; continue; }
+      if (intrudes(edges[i])){ sim.stats.refusedThird++; continue; }
+      segs.push(edges[i]); deg[edges[i][0]]++; deg[edges[i][1]]++;
+    }
+    for (i = 0; i < pts.length; i++){
+      if (deg[i] > 0) continue;
+      var cand = [];
+      for (j = 0; j < pts.length; j++){ if (j === i || deg[j] === 0) continue;
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+        cand.push([dx * dx + dy * dy, j]);
+      }
+      cand.sort(function(a, b){ return a[0] - b[0]; });
+      for (var c = 0; c < cand.length; c++){
+        if (!isBorder([i, cand[c][1]]) && !intrudes([i, cand[c][1]])){ segs.push([i, cand[c][1]]); deg[i]++; deg[cand[c][1]]++; break; }
+      }
+    }
+    /* per-segment end offsets, 001's rule: at each endpoint, find
+       the tightest angle to any other segment at the same dot; end
+       this segment OPEN_R / sin(angle/2) back from the dot
+       (capped), so the opening across the junction is about
+       2*OPEN_R at any angle — acute corners open widest */
+    function segOffsets(){
+      function unit(p, q){ var vx = pts[q][0] - pts[p][0], vy = pts[q][1] - pts[p][1], L = Math.sqrt(vx * vx + vy * vy); return [vx / L, vy / L]; }
+      return segs.map(function(sg){
+        var out = [];
+        [0, 1].forEach(function(end){
+          var p = sg[end], q = sg[1 - end], u = unit(p, q), minSin = 1;
+          for (var s2 = 0; s2 < segs.length; s2++){
+            var a = segs[s2][0], b = segs[s2][1], o = (a === p) ? b : (b === p) ? a : -1;
+            if (o < 0 || o === q) continue;
+            var v = unit(p, o), cos = Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]));
+            var sinHalf = Math.sqrt((1 - cos) / 2);
+            if (sinHalf < minSin) minSin = sinHalf;
+          }
+          var segLen = Math.sqrt(Math.pow(pts[q][0] - pts[p][0], 2) + Math.pow(pts[q][1] - pts[p][1], 2));
+          out[end] = Math.min(OPEN_R / Math.max(minSin, 0.15), 72, segLen * 0.42);
+        });
+        return out;
+      });
+    }
+    var offs = segOffsets(), short = 0;
+    for (i = 0; i < segs.length; i++){
+      var A = pts[segs[i][0]], B = pts[segs[i][1]];
+      var L = Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1]));
+      if (L < offs[i][0] + offs[i][1] + 8) short++;
+    }
+    sim.stats.shortEdges = short;
+    return { segs: segs, offs: offs };
+  }
+
+  /* deal a new field: the base point count is dealt fresh every
+     time (Calvin's 4-10); dots glide from where they stand to the
+     new deal — added dots are born at the centre and glide out
+     fading in, dropped dots glide into the centre and fade out
+     (the Sporadic morph's way with a changing count) */
+  sim.deal = function(first){
+    var nBase = BASE_LO + Math.floor(rr(0, BASE_HI - BASE_LO + 1));
+    var dealt = dealPositions(nBase), pts = dealt.pts, i;
+    sim.nBase = nBase;
+    if (first){
+      sim.dots = pts.map(function(p, idx){
+        return { x: p[0], y: p[1], mx: p[0], my: p[1], fx: p[0], fy: p[1], tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                 wp: rr(0, 6.2831853), wq: rr(0, 6.2831853), al: 1, alF: 1, fin: false };
+      });
+      sim.dying = [];
+    } else {
+      var old = sim.dots, cx = W / 2, cy = H / 2;
+      sim.dots = pts.map(function(p, idx){
+        var o = old[idx];
+        if (o) return { x: o.x, y: o.y, mx: o.mx, my: o.my, fx: o.mx, fy: o.my, tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                        wp: o.wp, wq: o.wq, al: o.al, alF: o.al, fin: o.fin };
+        return { x: cx, y: cy, mx: cx, my: cy, fx: cx, fy: cy, tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                 wp: rr(0, 6.2831853), wq: rr(0, 6.2831853), al: 0, alF: 0, fin: true };
+      });
+      sim.dying = [];
+      for (i = pts.length; i < old.length; i++){
+        var od = old[i];
+        sim.dying.push({ x: od.x, y: od.y, mx: od.mx, my: od.my, fx: od.mx, fy: od.my, tx: cx, ty: cy, ci: od.ci,
+                         wp: od.wp, wq: od.wq, al: od.al, alF: od.al, fin: false });
+      }
+      sim.morphT = 0;
+    }
+    var built = buildSegs(pts);
+    sim.segs = built.segs;
+    sim.segOff = built.offs;
+  };
+
+  /* the clipped (drawn, collided) geometry of one segment, from the
+     dots' CURRENT positions — the single source both the collision
+     and the tests read. Returns null when the segment leaves no stub. */
+  sim.segGeom = function(i){
+    var s = sim.segs[i];
+    var A0 = sim.dots[s[0]], B0 = sim.dots[s[1]];
+    var L0 = Math.sqrt((B0.x - A0.x) * (B0.x - A0.x) + (B0.y - A0.y) * (B0.y - A0.y));
+    var oA = sim.segOff[i][0], oB = sim.segOff[i][1];
+    if (L0 < oA + oB + 8) return null;
+    var ux = (B0.x - A0.x) / L0, uy = (B0.y - A0.y) / L0;
+    return { ax: A0.x + ux * oA, ay: A0.y + uy * oA, bx: B0.x - ux * oB, by: B0.y - uy * oB };
+  };
+
+  sim.deal(true);
+  /* three balls, dealt entry positions and staggered heights so
+     they do not fall as one stacked blob (delta 4) */
+  sim.balls = [];
+  for (var bi2 = 0; bi2 < 3; bi2++){
+    sim.balls.push({ x: rr(W * 0.3, W * 0.7), y: -BALL_R - 2 - bi2 * 110, vx: rr(-60, 60), vy: 0,
+                     live: false, passed: false, cArm: true });
+  }
+
+  function collide(b){
+    var i;
+    for (i = 0; i < sim.segs.length; i++){
+      var g = sim.segGeom(i);
+      if (!g) continue;
+      var abx = g.bx - g.ax, aby = g.by - g.ay;
+      var len2 = abx * abx + aby * aby; if (len2 < 1e-9) continue;
+      var u = ((b.x - g.ax) * abx + (b.y - g.ay) * aby) / len2;
+      u = u < 0 ? 0 : (u > 1 ? 1 : u);
+      var px = g.ax + abx * u, py = g.ay + aby * u;
+      var dx = b.x - px, dy = b.y - py;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist >= BALL_R) continue;
+      var nx, ny;
+      if (dist > 1e-6){ nx = dx / dist; ny = dy / dist; }
+      else { var L = Math.sqrt(len2); nx = -aby / L; ny = abx / L; }
+      b.x = px + nx * BALL_R; b.y = py + ny * BALL_R;
+      var vn = b.vx * nx + b.vy * ny;
+      if (vn < 0){
+        b.vx -= (1 + REST) * vn * nx; b.vy -= (1 + REST) * vn * ny;
+        var vn2 = b.vx * nx + b.vy * ny;   /* the bumper fires: minimum outgoing speed */
+        if (vn2 < BUMPER_OUT){ b.vx += (BUMPER_OUT - vn2) * nx; b.vy += (BUMPER_OUT - vn2) * ny; }
+        if (-vn > 25) sim.counts.bounces++;
+      }
+    }
+  }
+
+  function substep(h){
+    var i;
+    if (sim.morphT < MORPH_S){
+      sim.morphT = Math.min(MORPH_S, sim.morphT + h);
+      var k = smooth(sim.morphT / MORPH_S);
+      for (i = 0; i < sim.dots.length; i++){
+        var d = sim.dots[i];
+        d.mx = d.fx + (d.tx - d.fx) * k;
+        d.my = d.fy + (d.ty - d.fy) * k;
+        if (d.fin) d.al = d.alF + (1 - d.alF) * k;   /* added dots fade in as they glide out */
+      }
+      for (i = 0; i < sim.dying.length; i++){
+        var dd = sim.dying[i];
+        dd.mx = dd.fx + (dd.tx - dd.fx) * k;
+        dd.my = dd.fy + (dd.ty - dd.fy) * k;
+        dd.al = dd.alF * (1 - k);                    /* dropped dots fade out into the centre */
+      }
+      if (sim.morphT >= MORPH_S){
+        sim.dying = [];
+        for (i = 0; i < sim.dots.length; i++){ sim.dots[i].fin = false; sim.dots[i].al = 1; }
+      }
+    }
+    /* the wander: slow phase-shifted sines, 23s across / 17s down
+       (the Sporadic room's periods, study 118), composed over the
+       morph position every substep */
+    for (i = 0; i < sim.dots.length; i++){
+      var wd = sim.dots[i];
+      wd.x = wd.mx + WA * Math.sin(sim.ct * (6.2831853 / 23) + wd.wp);
+      wd.y = wd.my + WA * Math.sin(sim.ct * (6.2831853 / 17) + wd.wq);
+    }
+    for (i = 0; i < sim.dying.length; i++){
+      var yd = sim.dying[i];
+      yd.x = yd.mx + WA * Math.sin(sim.ct * (6.2831853 / 23) + yd.wp);
+      yd.y = yd.my + WA * Math.sin(sim.ct * (6.2831853 / 17) + yd.wq);
+    }
+    for (i = 0; i < sim.balls.length; i++) stepBall(sim.balls[i], h);
+  }
+
+  /* one ball's physics for one substep: gravity, clamp, move,
+     bumper collisions, centre-based wrap on all four edges, the
+     all-three loop trigger and the centre-bloom trigger. Balls
+     never interact with each other (delta 4). */
+  function stepBall(b, h){
+    b.vy += G * h;
+    var sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+    if (sp > 700){ b.vx *= 700 / sp; b.vy *= 700 / sp; }
+    b.x += b.vx * h; b.y += b.vy * h;
+    collide(b);
+    if (!b.live){ if (b.y > 0) b.live = true; return; }
+    /* centre-based wrap on all four edges (001, unchanged) */
+    if (b.y > H){                     /* out the bottom -> back in the top */
+      b.y -= H;
+      sim.counts.bottomWraps++;
+      if (!b.passed){
+        b.passed = true;
+        var allHome = true;
+        for (var q = 0; q < sim.balls.length; q++) if (!sim.balls[q].passed) allHome = false;
+        if (allHome){                 /* THE LOOP (delta 4): all three balls
+                                         have reached the bottom this round */
+          sim.counts.repositions++;
+          for (var q2 = 0; q2 < sim.balls.length; q2++) sim.balls[q2].passed = false;
+          sim.deal(false);            /* the loop triggers the bumper reposition */
+        }
+      }
+    } else if (b.y < 0){              /* out the top -> back in the bottom, no re-deal */
+      b.y += H;
+      sim.counts.topWraps++;
+    }
+    if (b.x > W){ b.x -= W; sim.counts.sideWraps++; }
+    else if (b.x < 0){ b.x += W; sim.counts.sideWraps++; }
+    /* the centre bloom (delta 3): the ball's centre within its own
+       radius of the frame's exact centre fires the bloom; the
+       trigger re-arms only after the ball has left the zone */
+    var cdx = b.x - W / 2, cdy = b.y - H / 2, cd = Math.sqrt(cdx * cdx + cdy * cdy);
+    if (cd <= BALL_R){
+      if (b.cArm){ b.cArm = false; sim.bloomT = 0; sim.counts.centers++; }
+    } else if (cd > BALL_R + 4) b.cArm = true;
+  }
+
+  /* the centre bloom's flare on an element d px from the centre:
+     a wavefront expanding at BLOOM_SPEED flares each element as
+     the band passes it, then it settles back (visual only) */
+  sim.flareAt = function(d){
+    if (sim.bloomT < 0) return 0;
+    var p = (sim.bloomT * BLOOM_SPEED - d) / BLOOM_W;
+    if (p <= 0 || p >= 1) return 0;
+    return Math.sin(Math.PI * p);
+  };
+
+  sim.step = function(dt){
+    sim.t += dt; sim.ct += dt;
+    if (sim.bloomT >= 0){ sim.bloomT += dt; if (sim.bloomT > BLOOM_END) sim.bloomT = -1; }
+    var n = Math.max(1, Math.round(dt / SUB_H)), h = dt / n, i;
+    for (i = 0; i < n; i++) substep(h);
+  };
+  return sim;
+}
+
+/* ---------------- browser rendering ---------------- */
+if (typeof document !== 'undefined'){
+  var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var sim = createSim(SEED);
+  /* deterministic fast-forward for stills: ?ff=SECONDS steps the sim
+     in fixed increments before the first frame is drawn */
+  var ff = 0, m = /[?&#]ff=([0-9.]+)/.exec(location.href);
+  if (m){ ff = parseFloat(m[1]); var n = Math.round(ff / (1 / 240)); for (var i = 0; i < n; i++) sim.step(1 / 240); }
+  /* still-staging hook only: ?bloom=SECONDS places a ball at the
+     centre so the real centre-zone rule fires, then fast-forwards
+     until the bloom is SECONDS old. The shipped study triggers
+     the bloom by the centre-zone rule alone. */
+  var bm = /[?&#]bloom=([0-9.]+)/.exec(location.href);
+  if (bm){
+    var bT = parseFloat(bm[1]);
+    var bb = sim.balls[0];
+    var guard = 0;
+    while (guard++ < 240 * 30 && !(sim.counts.centers > 0 && sim.bloomT >= bT)){
+      if (sim.counts.centers === 0 && guard % 240 === 1){
+        bb.x = W / 2; bb.y = H / 2; bb.vx = 0; bb.vy = 0; bb.live = true;
+      }
+      sim.step(1 / 240);
+    }
+  }
+  window.__plinko = sim;
+
+  function draw(){
+    var i, s;
+    ctx.fillStyle = ROOM; ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    for (i = 0; i < sim.segs.length; i++){
+      s = sim.segs[i];
+      var g = sim.segGeom(i);
+      if (!g) continue;
+      var A0 = sim.dots[s[0]], B0 = sim.dots[s[1]];
+      var ca = pcolMix(s[0], A0.ci, sim.ct), cb = pcolMix(s[1], B0.ci, sim.ct);
+      var mdx = (g.ax + g.bx) / 2 - W / 2, mdy = (g.ay + g.by) / 2 - H / 2;
+      var bf = sim.flareAt(Math.sqrt(mdx * mdx + mdy * mdy));
+      if (bf > 0){ /* the bloom lifts the line toward white in its own colours */
+        ca = ca.map(function(v){ return Math.round(v + (255 - v) * 0.6 * bf); });
+        cb = cb.map(function(v){ return Math.round(v + (255 - v) * 0.6 * bf); });
+      }
+      var gr = ctx.createLinearGradient(g.ax, g.ay, g.bx, g.by);
+      gr.addColorStop(0, 'rgba(' + ca[0] + ',' + ca[1] + ',' + ca[2] + ',' + (0.85 + 0.15 * bf) + ')');
+      gr.addColorStop(1, 'rgba(' + cb[0] + ',' + cb[1] + ',' + cb[2] + ',' + (0.85 + 0.15 * bf) + ')');
+      ctx.strokeStyle = gr;
+      ctx.lineWidth = 2.4 + 1.6 * bf;
+      ctx.beginPath(); ctx.moveTo(g.ax, g.ay); ctx.lineTo(g.bx, g.by); ctx.stroke();
+      ctx.lineWidth = 2.4;
+    }
+    var allDots = sim.dots.concat(sim.dying);
+    for (i = 0; i < allDots.length; i++){
+      var d = allDots[i], c = pcolMix(i, d.ci, sim.ct);
+      ctx.globalAlpha = (typeof d.al === 'number') ? d.al : 1;
+      var ddx = d.x - W / 2, ddy = d.y - H / 2, df = sim.flareAt(Math.sqrt(ddx * ddx + ddy * ddy));
+      if (df > 0) c = c.map(function(v){ return Math.round(v + (255 - v) * 0.6 * df); });
+      ctx.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+      ctx.beginPath(); ctx.arc(d.x, d.y, 5 + 2.2 * df, 0, 6.2831853); ctx.fill();
+      ctx.fillStyle = ROOM;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 2, 0, 6.2831853); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    /* the balls: clear filled circles in a palette colour, cream cores */
+    var bc = pcolMix(2, 2, sim.ct);
+    ctx.fillStyle = 'rgb(' + bc[0] + ',' + bc[1] + ',' + bc[2] + ')';
+    for (i = 0; i < sim.balls.length; i++){
+      var b = sim.balls[i];
+      ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R, 0, 6.2831853); ctx.fill();
+    }
+    ctx.fillStyle = CREAM;
+    for (i = 0; i < sim.balls.length; i++){
+      var b2 = sim.balls[i];
+      ctx.beginPath(); ctx.arc(b2.x, b2.y, 3.5, 0, 6.2831853); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(232,226,212,0.55)';
+    ctx.font = '13px "DejaVu Sans Mono", monospace';
+    ctx.fillText('PLINKO GEOMETRIES \u2014 STUDY 003', 14, H - 30);
+    ctx.fillStyle = 'rgba(232,226,212,0.4)';
+    ctx.font = '11px "DejaVu Sans Mono", monospace';
+    ctx.fillText('bounces ' + sim.counts.bounces + ' \u00b7 passes ' + sim.counts.bottomWraps + ' \u00b7 loops ' + sim.counts.repositions + ' \u00b7 centers ' + sim.counts.centers + ' \u00b7 base points ' + sim.nBase, 14, H - 12);
+  }
+
+  var last = -1;
+  function frame(now){
+    if (last < 0) last = now;
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (dt > 0) sim.step(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  draw();
+  /* ?still=1 is a still-staging parameter: it holds the exact
+     pre-stepped frame (?ff= / ?bloom=) instead of starting the
+     animation loop, so captures show the stated sim instant */
+  if (!/[?&#]still=1/.test(location.href)) requestAnimationFrame(frame);
+}
+
+if (typeof module !== 'undefined' && module.exports){
+  module.exports = { createSim: createSim, PAL: PAL, W: W, H: H, BALL_R: BALL_R, OPEN_R: OPEN_R, SEED: SEED, BASE_LO: BASE_LO, BASE_HI: BASE_HI, BLOOM_SPEED: BLOOM_SPEED, BLOOM_W: BLOOM_W, BUMPER_OUT: BUMPER_OUT };
+}
+</script>
+</body>
+</html>
