@@ -6,7 +6,7 @@
   (function(){try{var t=localStorage.getItem('coattails-theme');document.documentElement.setAttribute('data-theme',t==='warmgray'?'warmgray':'sunlight');}catch(e){document.documentElement.setAttribute('data-theme','sunlight');}})();
 </script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Plinko Geometries — preview. A study in progress: three balls drop through a triangular mosaic dealt from 4 to 10 points, the lines acting as pinball bumpers; the field re-deals once all three balls have fallen through. Rendered live in your browser.">
+<meta name="description" content="Plinko Geometries — preview. A study in progress: five balls drop through Sporadic's mosaic dealt from 3 to 7 points, the lines acting as passive bumpers with no kick; the field re-deals once all five balls have fallen through. Rendered live in your browser.">
 <title>Plinko Geometries - Preview</title>
 <style>
 :root, :root[data-theme="sunlight"] {
@@ -66,7 +66,7 @@ footer.lkf { max-width: 860px; margin: 44px auto 0; border-top: 1px solid var(--
 <header>
   <h1>PLINKO GEOMETRIES</h1>
   <p class="sub">In Development &middot; <a href="https://artist.coattails.eth.limo/">CALVIN FOUGHT (COATTAILS)</a></p>
-  <p class="desc">Preview &mdash; a study in progress. Three balls drop in from the top and fall through a triangular mosaic whose lines act as pinball bumpers, bouncing the balls from line to line. Each deal lays down 4 to 10 points, cast into a pinwheel; the mosaic is opened up at the dots so the balls can pass through, and the border lines are left out so the drop stays open. A ball that falls through the bottom comes back in from the top, and once all three have fallen through, the field deals itself again. If a ball passes through the exact centre of the frame, a bloom ripples out through the whole mosaic. Rendered live in your browser.</p>
+  <p class="desc">Preview &mdash; a study in progress. Five balls drop in from the top and fall through Sporadic&rsquo;s mosaic with the crystal lifted out &mdash; seeded dots pinwheeled into linework, dealt fresh at every loop from 3 to 7 points. The lines are passive bumpers: no kick, no solenoid &mdash; a ball keeps only what the bounce hands back, so it rolls, slides and drains its way down. Lines stop short of the dots and long lines split at the middle, so the field stays open and runs edge to edge, no border lines. A ball that falls through the bottom drops back in fresh near the centre at the top, and once all five have fallen through, the linework fades and the dots glide into a new deal. Touch the exact centre and a bloom ripples out through the whole mosaic. Acid green, green, cyan, blue, violet and magenta on the near-black room &mdash; rendered live in your browser.</p>
 </header>
 <div class="stage-wrap">
   <figure>
@@ -74,8 +74,8 @@ footer.lkf { max-width: 860px; margin: 44px auto 0; border-top: 1px solid var(--
     <figcaption>STUDY 012 &mdash; LIVE</figcaption>
   </figure>
   <div class="traits">
-    <b>Points</b> 4&ndash;10 per deal, dealt fresh at every reposition &middot; <b>Balls</b> three, independent, physics only &mdash; gravity, bounce and a 200 px/s minimum bumper kick; balls do not collide with each other<br>
-    <b>Loop</b> a reposition fires only when all three balls have fallen through the bottom in the current round; each ball wraps bottom&rarr;top on its own in the meantime, and side-to-side at the frame edges &middot; <b>Field</b> Delaunay mosaic opened at the dots (minimum opening 40 px against a 22 px ball), border edges omitted &middot; <b>Centre</b> a ball through the centre point blooms a ripple through the mosaic, visual only &middot; <b>Version</b> Study 012, 2026-12-24
+    <b>Points</b> 3&ndash;7 per deal (36&ndash;84 dots), dealt fresh at every reposition &middot; <b>Balls</b> five, 14 px, each starting at its own offset into the Sporadic gradient &mdash; every ball a different colour, colours shifting as they play; physics only, gravity and bounce (restitution 0.84), no bumper kick; balls do not collide with each other<br>
+    <b>Loop</b> a reposition fires only when all five balls have fallen through the bottom in the current round; each ball then drops back in fresh near the centre at the top with its velocity reset, and wraps side-to-side at the frame edges in the meantime &middot; <b>Field</b> Sporadic mosaic, crystal removed; lines stop short of the dots, long lines split at their midpoint, border edges omitted &mdash; the field runs edge to edge &middot; <b>Centre</b> a ball through the centre point blooms a ripple through the mosaic, visual only &middot; <b>Version</b> Study 012, 2026-12-24
   </div>
 </div>
 <footer class="lkf">
