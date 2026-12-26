@@ -1,0 +1,2383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plinko Geometries — Study 022</title>
+<style>
+  html,body{margin:0;padding:0;background:#0d0708}
+  canvas{display:block;width:100vw;height:100vw;max-width:720px;max-height:720px}
+</style>
+</head>
+<body>
+<canvas id="c" width="720" height="720"></canvas>
+<script>
+/* PLINKO GEOMETRIES — STUDY 023 (Calvin, 2026-12-25)
+   Branches from Study 022 — everything in 022 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7,
+   the two-bank entry slots parted around the centre, the
+   FOUR-FALL trigger (PASSES_PER_ROUND 4), the target star
+   at the forefront, CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom, the
+   PASSIVE bumpers with BUMPER_OUT 0, REST 0.84, gravity
+   560, the 700 px/s clamp, the midpoint splits, the
+   wedge-opened junctions, the edge-to-edge field,
+   Sporadic's fade-glide-fade redeal, the palette, the
+   ?ff= / ?bloom= staging, the caption counters) EXCEPT
+   the changes below, from Calvin's two directions in one
+   sitting — "make the spiral wave wander more subtle" and
+   "detach its reverse from the bloom waves running" —
+   plus the diagnosis his follow-up supplied: "The bloom
+   waves were getting cut short here and there."
+
+   CHANGE 1 — THE WAVE, SUBTLER: WAVE_AMP 6 -> 3. The
+   spiral wave's peak tangential offset is halved; its
+   shape (ARMS 2, TWIST 240), its stepped phase (HOLD
+   3.0s / GLIDE 0.6s / 8 stages) and its random reversals
+   (FLIP_P 0.25) are unchanged. A stage advance now moves
+   a dot at most ~2.3px instead of ~4.6px.
+
+   CHANGE 2 — THE WAVE KEEPS ITS OWN TIME: Study 022 drove
+   the wave's stage machine off sim.ct — the sim's single
+   shared colour clock, which also times the palette
+   cycling, the per-dot wander and the star's twinkle —
+   evaluated inside the same step() call that advances
+   the bloom clock and the transition clock. The wave had
+   no clock of its own: freeze or rebase ct and the
+   wave's reversals froze with the colours (demonstrated
+   on 022 in verification: hold ct and its waveLog stays
+   empty). Here advanceWave(dt) accumulates the frame's
+   dt into sim.waveT, an accumulator nothing else reads
+   or writes, and every stage boundary, glide and flip
+   draw is computed from waveT alone. The wave never
+   reads sim.ct, sim.bloomT or sim.transT; nothing in
+   the bloom, trigger or transition code reads or writes
+   waveT. Reversals are decided solely at wave-stage
+   boundaries on wave time, from the dedicated wave RNG
+   (WAVE_SEED unchanged). Blooms, ball pauses and redeal
+   transitions can neither advance, hold, reset nor be
+   waited on by the wave's clock. (The flip RNG was
+   already dedicated in 022 and the bloom consumes no
+   RNG; the coupling was the shared clock and the shared
+   step, and that is what is removed.)
+
+   THE BLOOM DIAGNOSIS (instrumented 022, both seeds,
+   1800s each — every centre trigger logged with the
+   bloom clock's state, every bloom expiry and every
+   transition start timestamped): Calvin's observation
+   was real, and the main cutter was NOT the wave.
+   On the shipped seed, of 192 centre triggers only 121
+   blooms (63%) completed the full 3.45s course: 71 (37%)
+   were cut short by a later trigger resetting the bloom
+   clock, their realised courses averaging 1.31s (the
+   shortest 0.08s — a bloom erased almost at birth). On
+   the extra seed: 195 triggers, 112 full (57%), 82
+   reset-cut (42%, mean 1.33s), and 1 still in flight
+   when the run ended. Separately, 17 of 49 shipped-seed
+   redeal transitions (15 of 50 on the extra seed) began
+   while a bloom was in flight, masking 21 blooms (20 on
+   the extra seed) under the fade — 9 of them (8 on the
+   extra seed) with so little course remaining that the
+   rest of the bloom played entirely hidden. All told,
+   only about half of all blooms (105 of 192 shipped, 97
+   of 195 extra) played their full course without being
+   cut or masked.
+   Two mechanisms, both in the bloom/loop machinery:
+     (c) THE RE-TRIGGER RESET — the centre trigger set
+       sim.bloomT = 0 unconditionally, so a ball threading
+       the centre while a bloom was in flight wiped its
+       wavefronts mid-crossing and restarted the clock.
+       FIX: a trigger never resets a running bloom. It
+       starts one if none is running; otherwise it queues
+       (sim.bloomPending) and its bloom starts the instant
+       the running bloom completes its full course —
+       multiple triggers inside one bloom collapse into a
+       single queued bloom. Every started bloom now runs
+       the full BLOOM_END + BLOOM_ECHO_DELAY = 3.45s:
+       primary and echo both complete their crossing.
+     (a) THE TRANSITION OVERRIDE — the bloom clock itself
+       was never stopped by a redeal, but when the round's
+       fourth fall landed mid-bloom the fade started over
+       it: the field the bloom plays on faded out, glided
+       to a new deal and faded back over TRANS_S = 1.35s,
+       masking whatever of the bloom it covered — a bloom
+       with less than 1.35s left when the fade began
+       finished entirely hidden. FIX: when the four-fall
+       condition is met while a bloom is in flight (or
+       queued), the round is counted at once but the
+       transition WAITS — sim.loopWait holds the balls
+       paused, exactly as transitions already pause them —
+       until the bloom system is fully idle; only then
+       does the fade begin. The wait is at most the
+       bloom's remaining course (plus one queued bloom's
+       course in the extreme). The redeal still fires
+       exactly on the four-fall condition; only the fade
+       may be deferred, and no pass can occur during the
+       wait because the balls are paused.
+     (b) THE WAVE — audited and cleared as a cutter: the
+       wave's stage/flip machinery shared no state with
+       the bloom clock and never wrote bloomT; its only
+       coupling was the shared clock of change 2, removed
+       above on Calvin's direction regardless.
+
+   CHANGE 3 — THE TURN, EQUALIZED (Calvin: "The sporadic
+   reversal on the spiral wave for the linework is a bit
+   jumpy and cuts visually rather than move smoothly, can
+   that be equalized in motion?"). The diagnosis
+   (instrumented 022, 1/480 stepping, 300s, 83 glides, 24
+   flips): there is NO positional snap and no bookkeeping
+   bug — a flip glide's per-step dot motion is numerically
+   identical to an ordinary glide's (max 0.0245px/step at
+   AMP 6, mean 0.0104px/step), the glide-boundary steps
+   are the stillest in the run (<= 0.0005px/step), and
+   phase position and velocity are both continuous. What
+   snaps is phase ACCELERATION: the smoothstep's
+   curvature jumps by ~13 rad/s^2 at every glide join, so
+   after 3.0s of dead stillness the whole field lurches
+   to full glide speed (peak phase velocity 1.96 rad/s,
+   dots to ~11.8 px/s) inside 0.6s — and a reversal glide
+   then retraces the exact path of the glide before the
+   hold, at the same full speed: a rewind, not a turn.
+   THE FIX: the first glide after a flip is a TURN glide
+   — WAVE_TURN_GLIDE_S = 1.2s (twice the ordinary glide)
+   on the quintic smootherstep, whose slope AND curvature
+   are zero at both ends: phase velocity eases down
+   through the turn and back up the other way, peaking at
+   1.23 rad/s — 62.5% of an ordinary glide's peak, so the
+   turn is never the fastest motion in the piece — and
+   phase acceleration eases from zero instead of
+   snapping (peak ~3.1 rad/s^2, continuous). A turn slot
+   runs 3.0 + 1.2 = 4.2s, so the stage schedule is
+   accumulated slot by slot rather than read off a fixed
+   grid (each waveLog entry records its own glide length
+   and turn flag); holds, stage size and the flip draw
+   are otherwise unchanged, and at AMP 3 a turn's fastest
+   dot moves ~3.7 px/s.
+
+   BELOW: STUDY 022's HEADER, CARRIED AS HISTORY.
+/* PLINKO GEOMETRIES — STUDY 022 (Calvin, 2026-12-25)
+   Branches from Study 021 — everything in 021 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7,
+   the two-bank entry slots parted around the centre, the
+   FOUR-FALL trigger (PASSES_PER_ROUND 4), the target star
+   at the forefront, CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom, the
+   PASSIVE bumpers with BUMPER_OUT 0, REST 0.84, gravity
+   560, the 700 px/s clamp, the midpoint splits, the
+   wedge-opened junctions, the edge-to-edge field,
+   Sporadic's fade-glide-fade redeal, the palette, the
+   ?ff= / ?bloom= staging, the caption counters) EXCEPT
+   the one change below, Calvin's two directions in one
+   sitting: "Phase it in steps: the spiral holds, then
+   advances a stage, holds again" (chosen from options
+   Muse offered) and "Could also reverse the wander
+   waves randomly".
+
+   THE CHANGE — THE STEPPED, REVERSING PHASE: Study 021's
+   spiral wave wander let its time phase flow continuously
+   (phase = ... - 2pi x t / 24s), so the field breathed
+   without pause. Here the phase advances in STAGES, and
+   its direction can reverse at random:
+     - the wave HOLDS perfectly still for WAVE_HOLD_S =
+       3.0s: the phase is constant and every dot's wave
+       offset is frozen (the dots' own +/-7px wander is
+       untouched — it is not part of the wave);
+     - then the phase ADVANCES by one stage — WAVE_STEPS
+       = 8 stages per full wave cycle, 2pi/8 of phase
+       each — over a WAVE_GLIDE_S = 0.6s glide eased
+       with the smoothstep, so the field settles quickly
+       into the next stage instead of snapping;
+     - at the moment each glide begins, the wave's
+       DIRECTION state (+1 / -1) flips with probability
+       WAVE_FLIP_P = 0.25, drawn from a DEDICATED wave
+       RNG (its own mulberry32, seeded WAVE_SEED) that
+       touches nothing else — the deal/respawn streams
+       remain exactly 021's. A flip makes that glide, and
+       every following one until the next flip, run
+       BACKWARD one stage instead: the spiral's rotation
+       reverses sense at random moments, every ~4 stages
+       on average, sometimes twice in quick succession,
+       sometimes not for a long while;
+     - then it holds again. One full forward cycle is
+       8 x (3.0 + 0.6) = 28.8s of stage time.
+   The phase is therefore STATE, not a closed-form
+   function of t: the sim accumulates it in step() as
+   stage boundaries pass (sim.wave, with every glide
+   recorded in sim.waveLog), deterministically —
+   replaying from t=0 with the same seeds reproduces the
+   identical phase history. The wave's shape is 021's,
+   untouched: a purely TANGENTIAL offset of magnitude
+   WAVE_AMP x sin(phase), with
+     phase = WAVE_ARMS x theta + r / WAVE_TWIST_PX
+             - (the sim's current stepped phase).
+   WAVE_PERIOD_S is redefined honestly as the derived
+   full cycle length (28.8s); it no longer drives the
+   phase. During the holds the field is quasi-static
+   (wander aside), so trap behaviour reverts toward the
+   static-field character for 3s at a time; each glide
+   stirs every mouth and cell at once, and a reversal
+   sends the stir back the way it came. Whether that
+   stepped, reversing rhythm changes survival against
+   021's continuous wave is the sims' question.
+
+   BELOW: STUDY 021's HEADER, CARRIED AS HISTORY.
+/* PLINKO GEOMETRIES — STUDY 021 (Calvin, 2026-12-25)
+   Branches from Study 020 — everything in 020 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7,
+   the two-bank entry slots parted around the centre, the
+   target star at the forefront (STAR_R = CENTER_R = 14,
+   STAR_ALPHA 0.55, the dots' own glow mechanism in white,
+   the 2.2s twinkle), CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom (primary +
+   echo), the PASSIVE bumpers with BUMPER_OUT 0, REST 0.84,
+   gravity 560, the 700 px/s clamp, the midpoint splits,
+   the wedge-opened junctions, the edge-to-edge field,
+   Sporadic's fade-glide-fade redeal, the palette, the
+   ?ff= / ?bloom= staging, the caption counters) EXCEPT
+   the two changes below, both Calvin's directions in one
+   sitting: "Lets make it so that all seven balls have to
+   fall 4 times before the redealing" and "add a spiral
+   wave wander to the grid lines and dots."
+
+   CHANGE 1 — THE FOUR-FALL TRIGGER: the redeal no longer
+   fires when each ball has fallen through the bottom
+   ONCE in the round. Every ball must now complete
+   PASSES_PER_ROUND = 4 falls in the current round before
+   the redeal fires. Each ball carries a per-round counter
+   (b.passes, reset for all balls at the firing); every
+   bottom pass increments it — a ball's 5th, 6th... falls
+   while it waits for the slowest ball are fine and
+   expected, and it keeps playing and respawning at its
+   own slot as usual. When the LAST ball records its 4th
+   fall, the round ends exactly as before: counters
+   reset, the fade-glide-fade transition runs with the
+   balls paused, the new deal is dealt. Rounds therefore
+   run about four times longer (28+ passes minimum per
+   deal), so each deal must sustain four rounds' worth of
+   play — and one ball stuck in a pocket now blocks the
+   redeal indefinitely, which is the study's open risk.
+
+   CHANGE 2 — THE SPIRAL WAVE WANDER: on top of the dots'
+   existing per-dot wander (+/-7px phase-shifted sines,
+   unchanged), every dot's live position now gains a
+   COHERENT spiral-wave offset, a travelling spiral
+   pattern around the frame centre. For a dot settled at
+   polar coordinates (r, theta) about the centre, at sim
+   time t:
+     offset direction: TANGENTIAL — perpendicular to the
+       seat's radius, (-sin theta, cos theta)
+     offset magnitude: WAVE_AMP x sin(phase),
+       phase = WAVE_ARMS x theta - 2pi x t / WAVE_PERIOD_S
+               + r / WAVE_TWIST_PX
+   with WAVE_AMP = 6px, WAVE_ARMS = 2, WAVE_PERIOD_S =
+   24s, WAVE_TWIST_PX = 240px (the radial term is what
+   makes the pattern a spiral rather than rings: the
+   phase winds with radius as well as angle). The offset
+   is a pure deterministic function of the dot's SETTLED
+   seat (tx, ty) and sim time — no RNG draws, so the
+   deal/respawn streams are untouched. Because spans are
+   built from live dot positions (as with the existing
+   wander), the grid LINES inherit the wave automatically:
+   drawn spans remain exactly the collided spans, and the
+   centre-clearing clip still reads the live spans, so
+   the hollow holds at 64px with the wave running. Dots
+   seated at the centre do not exist (the hollow), so the
+   tangential singularity at r = 0 is moot; the function
+   guards r ~ 0 anyway (dying dots gliding into the
+   centre get no wave offset).
+
+   BELOW: STUDY 020's HEADER, CARRIED AS HISTORY.
+/* PLINKO GEOMETRIES — STUDY 020 (Calvin, 2026-12-25)
+   Branches from Study 019 — everything in 019 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7,
+   the two-bank entry slots parted around the centre, the
+   all-seven loop trigger, CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom (primary +
+   echo), the PASSIVE bumpers with BUMPER_OUT 0, REST 0.84,
+   gravity 560, the 700 px/s clamp, the midpoint splits,
+   the wedge-opened junctions, the edge-to-edge field,
+   Sporadic's fade-glide-fade redeal, the palette, the
+   ?ff= / ?bloom= staging, the caption counters) EXCEPT
+   the one change below, Calvin's direction: "add a semi
+   transparent four point star made of sparkling white
+   light to the target point at the same size and keep it
+   at the forefront so the balls blend with their color
+   when they pass the center" — refined in the same
+   breath: "give it the same glow as the dots."
+
+   THE CHANGE — THE TARGET STAR (rendering only: the sim
+   is untouched, no RNG draws, physics identical):
+   A four-point star — the sparkle glyph: four long
+   points on the vertical/horizontal axes, concave curved
+   sides (waist 0.10 x R) — sits on the frame's exact
+   centre (360, 360). STAR_R = CENTER_R = 14 (tip to
+   centre 14px, tip-to-tip 28px), so the star exactly
+   marks the target zone; STAR_R is its own constant tied
+   to CENTER_R, one number to resize it. It is drawn LAST
+   in draw(), after field, dots, bloom flare and balls —
+   the forefront — and unconditionally, so it stays lit
+   through blooms and redeal transitions alike.
+
+   MATERIAL: sparkling white light, semi-transparent. The
+   star's body is #ffffff at STAR_ALPHA 0.55 under the
+   'lighter' (additive) composite, so a ball passing
+   through the centre is never covered by it: the ball's
+   own colour adds with the white light and shows through,
+   tinted toward white — the blend Calvin asked for.
+
+   THE GLOW — THE SAME AS THE DOTS': this engine has no
+   shadowBlur and no gradient sprites anywhere; a dot's
+   glow is built from layered flat shapes — a bright disc
+   at full colour with a room-coloured core punched in,
+   reading as a ring of light on the near-black room —
+   plus the bloom flare response: as the wavefront passes
+   an element, its colour lifts toward white (v + (255 -
+   v) x 0.6 x flare) and its radius grows (+2.2px x
+   flare). The star takes the same mechanism with the same
+   numbers, in white: three concentric star layers as its
+   falloff (1.55R at 0.16 x STAR_ALPHA, 1.24R at 0.30 x
+   STAR_ALPHA, 1.00R at STAR_ALPHA, all additive), and the
+   dots' own flare response at the centre — radius
+   +2.2px x flareAt(0), brightness x (1 + 0.6 x
+   flareAt(0)) (the star is already white, so the dots'
+   whiten-lift lands on its intensity), swelling as each
+   wavefront is born, in step with the dots around it. The
+   one deliberate difference: no room-coloured core punch
+   — the star is light the balls blend with, not a ring.
+
+   THE SPARKLE: a gentle deterministic twinkle off the
+   colour clock sim.ct (no RNG): alpha breathes +/-13% on
+   a STAR_TWINKLE_S = 2.2s cycle with a fainter +5%
+   shimmer at 0.63s on top, and the radius breathes +/-5%
+   on the main cycle — alive, not blinking. */
+
+/* PLINKO GEOMETRIES — STUDY 019 (Calvin, 2026-12-25)
+   Branches from Study 018 — everything in 018 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7 /
+   14px diameter with gradient offsets i/7, the all-seven
+   loop trigger, CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom (primary +
+   echo, BLOOM_ECHO_DELAY 0.85s / BLOOM_ECHO_AMP 0.65),
+   the PASSIVE bumpers with BUMPER_OUT 0, REST 0.84,
+   gravity 560, the 700 px/s clamp, the midpoint splits at
+   22px, the wedge-opened junctions at the 24px target,
+   the edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, Sporadic's fade-glide-fade redeal with the
+   balls paused, the palette, ?ff= support, the caption
+   counters) EXCEPT the one change below, Calvin's
+   correction to Study 018's even slot grid: "i dont want
+   a center ball just falling to the target."
+
+   THE CHANGE — THE SLOT GRID PARTS AROUND THE CENTRE:
+   Study 018's evenly spaced grid put a slot at dead
+   centre (360), so one ball dropped straight down the
+   hollow onto the target every round — a free bloom,
+   unearned. That cannot be fixed inside an even grid:
+   seven slots at the grid's ~103px spacing always land
+   one slot within ~51px of centre, inside the 64px
+   hollow, on any alignment. So the grid is re-spaced:
+   the slots step 88px and stand in two banks parted
+   around the centre, the centre slot removed, a
+   double-width gap centred on the hollow. The seven
+   slots, left to right, assigned to balls 0-6 in order:
+     22, 110, 198, 286, 434, 522, 610
+   (88px step within each bank; the middle gap spans
+   286 -> 434 and is centred exactly on 360.) The
+   nearest slots to centre, 286 and 434, stand 74px
+   out — OUTSIDE the 64px hollow disc — so every ball
+   now drops onto linework and must bounce and travel
+   its way to the target; no slot can fall straight to
+   it. Seven being odd, the banks split 4 left / 3
+   right. Everything else about the slots is unchanged
+   from 018: each ball owns its slot for the whole run
+   (carried as b.slotX, set once at creation), every
+   respawn uses it, the opening drop at t = 0 uses the
+   same slots with the established seven-deep height
+   stagger, entry y = -BALL_R - 2, velocity exactly
+   (0,0), the gradient identity kept, the bottom pass
+   still setting the ball's flag toward the all-seven
+   loop trigger; sim.respawnLog still logs {x, y, vx, vy}
+   at every respawn, so the two-bank slot rule can be
+   audited exactly (every logged x must be one of the
+   seven slots, and each ball's respawns must all land
+   on its own slot).
+
+   BELOW: STUDY 018's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 018 (Calvin, 2026-12-25)
+   Branches from Study 017 — everything in 017 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7 /
+   14px diameter with gradient offsets i/7, the all-seven
+   loop trigger, CENTER_R 14, the hollowed centre
+   (CENTER_CLEAR_R 64), the double-ripple bloom (primary +
+   echo, BLOOM_ECHO_DELAY 0.85s / BLOOM_ECHO_AMP 0.65),
+   the PASSIVE bumpers with BUMPER_OUT 0, REST 0.84,
+   gravity 560, the 700 px/s clamp, the midpoint splits at
+   22px, the wedge-opened junctions at the 24px target,
+   the edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, Sporadic's fade-glide-fade redeal with the
+   balls paused, the palette, ?ff= support, the caption
+   counters) EXCEPT the one change below, Calvin's
+   direction: "Space out the ball drop points evenly
+   across the top."
+
+   THE CHANGE — FIXED ENTRY SLOTS, EVENLY SPACED: a ball
+   that falls through the bottom no longer has its entry x
+   dealt in the central band [0.40W, 0.60W] — Study 007's
+   rule is removed here, band constants and RNG draw gone.
+   Instead each ball OWNS a fixed entry slot, the seven
+   slots evenly spaced across the full width of the top:
+   ball i enters at entrySlot(i) = (i + 0.5) x W / NBALLS
+   — for W = 720: 51.43, 154.29, 257.14, 360.00, 462.86,
+   565.71, 668.57. Ball 3 keeps the exact centre slot; the
+   outer balls enter 51px in from the side edges. The slot
+   is the ball's for the whole run: every respawn uses it,
+   and the opening drop at t = 0 uses the same slots with
+   the established seven-deep height stagger. Everything
+   else about the fresh drop is unchanged — entry
+   y = -BALL_R - 2, velocity exactly (0,0), the gradient
+   identity kept, the bottom pass still setting the ball's
+   flag toward the all-seven loop trigger. Each ball
+   carries its slot as b.slotX, set once at creation;
+   sim.respawnLog still logs {x, y, vx, vy} at every
+   respawn, so the fixed-slot rule can be audited exactly
+   (every logged x must be one of the seven slots, and
+   each ball's respawns must all land on its own slot).
+
+   BELOW: STUDY 017's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 017 (Calvin, 2026-12-25)
+   Branches from Study 016 — everything in 016 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7 /
+   14px diameter with gradient offsets i/7, the all-seven
+   loop trigger, CENTER_R 14, the double-ripple bloom
+   (primary + echo, BLOOM_ECHO_DELAY 0.85s /
+   BLOOM_ECHO_AMP 0.65), the PASSIVE bumpers with
+   BUMPER_OUT 0, REST 0.84, gravity 560, the 700 px/s
+   clamp, the fresh drops from the central top band with
+   velocity reset and the seven-deep stagger, the midpoint
+   splits at 22px, the wedge-opened junctions at the 24px
+   target, the edge-to-edge field at FIELD_ZOOM 1.35,
+   border edges omitted, Sporadic's fade-glide-fade redeal
+   with the balls paused, the palette, ?ff= support, the
+   caption counters) EXCEPT the one change below, Calvin's
+   direction: "Is it possible to hollow out the center
+   point? The linework keeps ending up over the target."
+
+   THE CHANGE — THE CENTRE IS HOLLOWED OUT: a circular
+   clearing of CENTER_CLEAR_R = 64px radius around the
+   frame's exact centre (360, 360) is kept empty of
+   linework, so the centre target sits in open space and
+   the bloom's ripples start from a clear disc instead of
+   from under the web. Two rules, both in the established
+   trim spirit:
+   (1) DOTS: a dot whose settled seat falls inside the
+   clearing is removed from the deal entirely — not drawn,
+   carrying no spans. In practice this is the innermost
+   pinwheel ring (dealt at radius 38-60, x1.35 zoom =
+   51-81px): on deals where that ring lands inside 64px,
+   all its copies go, so deals drop below 84 dots while
+   base points stay 7 (sim.stats.clearRemoved and
+   clearDots report the toll per deal).
+   (2) SPANS: the clip runs in sim.segSpans — the single
+   source both drawing and collision read — AFTER the dot
+   openings, the wedge trims and the midpoint splits, as
+   one more trim: every live span is clipped against the
+   clearing circle and only its outside part(s) survive.
+   A span crossing the whole circle becomes two spans
+   ending on the circle; a span ending inside keeps its
+   outside part; a span wholly inside vanishes; parts
+   under 1px are dropped as slivers. Because the clip
+   reads the dots' LIVE positions (morph position + the
+   ±7px wander), the clearing holds at every instant, not
+   just on settled seats: no collided span ever comes
+   within CENTER_CLEAR_R of the centre. Drawn spans
+   remain exactly the collided spans.
+   The centre trigger is untouched (CENTER_R 14, re-arm
+   on exit past CENTER_R + 4) — the target is simply
+   reachable now through open space, and a ball can fall
+   straight through the middle of the frame. No target
+   marker or ring is drawn; the hollow itself is the
+   feature. (During the redeal morph, added dots are
+   still born at the centre and glide out and dropped
+   dots glide in, as always — but the balls are paused
+   and the linework is faded to nothing while they cross,
+   and the clip governs their spans throughout, so the
+   clearing is never violated even mid-glide.)
+
+   BELOW: STUDY 016's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 016 (Calvin, 2026-12-24)
+   Branches from Study 015 — everything in 015 carries over
+   unchanged (the deal pinned at exactly 7 base points with
+   the reconfiguration still sporadic, SEVEN balls at r7 /
+   14px diameter with gradient offsets i/7, the all-seven
+   loop trigger, CENTER_R 14, the PASSIVE bumpers with
+   BUMPER_OUT 0, REST 0.84, gravity 560, the 700 px/s clamp,
+   the fresh drops from the central top band with velocity
+   reset and the seven-deep stagger, the midpoint splits at
+   22px, the wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, Sporadic's fade-glide-fade redeal with the balls
+   paused, the palette, ?ff= support, the caption counters)
+   EXCEPT the one change below, Calvin's direction: "Can we
+   add another ripple to the bloom?"
+
+   THE CHANGE — THE BLOOM RIPPLES TWICE: each centre-bloom
+   trigger now launches TWO wavefronts instead of one. The
+   primary is exactly the bloom as it has been since 003 —
+   a distance-ordered wavefront expanding from the centre
+   at BLOOM_SPEED (190 px/s), flaring each dot and line in
+   its own colours as the band passes, done by 2.6s. Behind
+   it follows an ECHO: the same wavefront at the same
+   speed, started BLOOM_ECHO_DELAY = 0.85s later and drawn
+   at BLOOM_ECHO_AMP = 0.65 of the primary's flare
+   strength — a second, softer ring rolling out across the
+   field behind the first, like a second pulse from the
+   same touch. The bloom clock now runs to BLOOM_END +
+   BLOOM_ECHO_DELAY so the echo can finish the crossing
+   the primary finishes at 2.6s. The trigger rule is
+   untouched (a ball's centre within CENTER_R = 14 of the
+   frame's exact centre, re-arm on exit past CENTER_R + 4),
+   the CENTRES counter still counts triggers — one
+   trigger, one centre, two ripples — and if two blooms
+   fire close together their ripple pairs simply overlap;
+   no special-casing. VISUAL ONLY, as the bloom has always
+   been: no physics, no bumper positions, no re-deals.
+
+   BELOW: STUDY 015's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 015 (Calvin, 2026-12-24)
+   Branches from Study 014 — everything in 014 carries over
+   unchanged (SEVEN balls at r7 / 14px diameter, gradient
+   offsets i/7, the all-seven loop trigger, CENTER_R 14,
+   the PASSIVE bumpers with BUMPER_OUT 0, REST 0.84,
+   gravity 560, the 700 px/s clamp, the fresh drops from
+   the central top band with velocity reset and the
+   seven-deep stagger, the midpoint splits at 22px, the
+   wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, Sporadic's fade-glide-fade redeal with the
+   balls paused, the palette, ?ff= support, the caption
+   counters) EXCEPT the one change below, Calvin's
+   direction: "Lets try 7 points only if the
+   reconfiguration remains sporadic."
+
+   THE CHANGE — THE DEAL IS PINNED AT 7 POINTS:
+   BASE_LO = BASE_HI = 7, so every deal is exactly 7 base
+   points (84 dots after the x12 pinwheel on an RP-12
+   sim). The pin is on the COUNT only: every reposition
+   still deals a FRESH random mosaic from the same seeded
+   stream — positions, pinwheel, edges all newly dealt —
+   and the redeal keeps Sporadic's fade-glide-fade with
+   the balls paused. The reconfiguration remains fully
+   sporadic; only the density stops varying. Context:
+   across the series the traps landed on mid-range deals
+   (base 4, base 6) — never on base 3 — and base-7 rounds
+   completed at a healthy pace in Study 010's per-count
+   breakdown; this study tests constant density at the
+   top of the old 3-7 range, with the extra seed's
+   one-ball-tall lens (which killed 014 on a base-4 deal)
+   as the trap to watch.
+
+   BELOW: STUDY 014's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 014 (Calvin, 2026-12-24)
+   Branches from Study 013 — everything in 013 carries over
+   unchanged (the 3-7 point deal, the r7 balls at 14px
+   diameter, CENTER_R 14, the PASSIVE bumpers with
+   BUMPER_OUT 0, REST 0.84, gravity 560, the 700 px/s
+   clamp, the fresh drops from the central top band with
+   velocity reset, the midpoint splits at 22px, the
+   wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, Sporadic's fade-glide-fade redeal with the
+   balls paused, the palette, ?ff= support, the caption
+   counters) EXCEPT the one change below, Calvin's
+   direction: "Can we set it to 7 balls?"
+
+   THE CHANGE — SEVEN BALLS: NBALLS 5 -> 7, and the
+   generalisations follow the series' established
+   patterns. Each ball starts at its own offset into the
+   palette cycle, ball i at i/7 of the cycle (was i/5),
+   offsets preserved while the colours shift, so the
+   seven balls wear seven different colours at every
+   moment. The loop trigger waits for ALL SEVEN balls to
+   fall through the bottom before the redeal fires. The
+   opening drop obeys the same fresh-drop rule for all
+   seven: entry x dealt in the central band
+   [0.40W, 0.60W], velocity exactly zero, staggered by
+   entry height at the established 110px step — ball i
+   starts at y = -BALL_R - 2 - i*110, so the seventh
+   ball enters from -669 and the seven arrive one after
+   another rather than as one stacked blob. Balls still
+   never collide with each other. Nothing else moves:
+   any change in the loop's behaviour is the two extra
+   balls — the all-seven trigger waits on the slowest
+   ball every round, and two more balls are sampling the
+   field for the pockets the passive bumpers have so far
+   starved.
+
+   BELOW: STUDY 013's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 013 (Calvin, 2026-12-24)
+   Branches from Study 012 — everything in 012 carries over
+   unchanged (the 3-7 point deal, the r7 balls at 14px
+   diameter, the PASSIVE bumpers with BUMPER_OUT 0, REST
+   0.84, gravity 560, the 700 px/s clamp, five
+   gradient-offset balls, the fresh drops from the central
+   top band with velocity reset, the midpoint splits at
+   22px, the wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, the all-five loop trigger, Sporadic's
+   fade-glide-fade redeal with the balls paused, the
+   palette, ?ff= support, the caption counters) EXCEPT the
+   one change below, Calvin's direction: "Lets increase
+   the radius of the central target."
+
+   THE CHANGE — THE CENTRE TARGET DOUBLES: the centre-bloom
+   trigger zone was tied to the ball: a ball fired the bloom
+   only when its centre came within BALL_R (7px) of the
+   frame's exact centre — a target exactly as wide as the
+   ball itself, which in play was rare (012 counted 46
+   centre hits on the shipped seed and 35 on the extra seed
+   across 1800s each). Here the zone gets its own constant,
+   CENTER_R = 14 — one full ball diameter, twice the old
+   radius, four times the area — decoupled from BALL_R, so
+   the target can be tuned without touching the balls. The
+   trigger rule is otherwise unchanged (fires on entry when
+   armed; re-arms only once the ball has left the zone,
+   hysteresis +4px as before, now measured from CENTER_R),
+   and the bloom itself — the distance-ordered ripple,
+   visual only — is untouched. The bloom consumes no
+   physics and no RNG, so trajectories should be identical
+   to 012's on the same seeds; only the centre-hit count
+   should move.
+
+   BELOW: STUDY 012's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 012 (Calvin, 2026-12-24)
+   Branches from Study 010 — everything in 010 carries over
+   unchanged (the 3-7 point deal, the r7 balls at 14px
+   diameter, REST 0.84, gravity 560, the 700 px/s clamp, five
+   gradient-offset balls, the fresh drops from the central
+   top band with velocity reset, the midpoint splits at
+   22px, the wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, the centre bloom, the all-five loop trigger,
+   Sporadic's fade-glide-fade redeal with the balls paused,
+   the palette, ?ff= support, the caption counters) EXCEPT
+   the one change below, Calvin's suggestion: "We could
+   always just remove the bounce from the bumpers too."
+
+   THE CHANGE — THE BUMPERS GO PASSIVE: BUMPER_OUT 150 -> 0.
+   Since Study 001 the bumpers were ACTIVE: a solenoid
+   floored every touch's outgoing normal speed at
+   BUMPER_OUT, so even the gentlest graze was fired back at
+   at least 150 px/s — the ball could never settle in a
+   cup, but that same purely-normal shove sustained the
+   vertical juggles inside every pocket trap since 004.
+   Here the floor is removed entirely: a collision returns
+   ONLY what restitution gives it — outgoing normal speed
+   = reflected incoming normal speed x REST (0.84), never
+   floored, never boosted. The bumpers are passive
+   reflectors now; the lines give back less than they got,
+   every time. Implementation: the constant is set to 0
+   with the floor mechanism left intact in collide() (the
+   `if (vn2 < BUMPER_OUT)` branch simply can never fire,
+   since a reflected normal speed is never negative) — so
+   the behaviour is exactly "pure reflection x 0.84" and
+   the experiment is one constant deep, reversible by
+   restoring the number.
+
+   THE OPEN QUESTIONS: (1) TRAPPING — with no kick
+   sustaining juggles, do pockets still collect balls, or
+   do balls settle, roll and slide out of cells along the
+   lines instead? (2) THE NEW RISK — DEAD BALLS: with
+   restitution < 1 and no floor, a ball can bleed energy
+   until it comes to rest ON a line or in a cell, or a
+   round crawls. The sims therefore also measure, per
+   seed, the longest continuous stretch any ball's speed
+   stays under 10 px/s outside the transition pause, and
+   the longest round duration. NOTE: Study 011 (deal-time
+   cell inspection) is a separate study on the same 010
+   base — 012 deliberately does NOT include it; this study
+   isolates the kick removal on its own.
+
+   BELOW: STUDY 010's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 010 (Calvin, 2026-12-24)
+   Branches from Study 009 — everything in 009 carries over
+   unchanged (the r7 balls at 14px diameter, REST 0.84 and
+   BUMPER_OUT 150 as restored in 009, five gradient-offset
+   balls, the fresh drops from the central top band with
+   velocity reset, the midpoint splits at 22px, the
+   wedge-opened junctions at the 24px target, the
+   edge-to-edge field at FIELD_ZOOM 1.35, border edges
+   omitted, the centre bloom, the all-five loop trigger,
+   Sporadic's fade-glide-fade redeal with the balls paused,
+   the palette, ?ff= support, the caption counters) EXCEPT
+   the one change below, Calvin's direction: "Reduce points
+   again, i think we start at 7, lets start at 3" —
+   corrected in the same sitting to "Limit 3-7."
+
+   THE CHANGE — THE DEAL NARROWS TO 3-7: the base point
+   count per deal goes from 4-10 down to 3-7 (BASE_LO
+   4 -> 3, BASE_HI 10 -> 7), still uniform, still dealt
+   fresh on every reposition. The base points pinwheel
+   x RP into the field (RP 12 on the shipped seed), so
+   base 3 is 36 dots — the sparsest field yet — and base 7
+   is 84 dots: what counted as mid-field in 009 is the
+   dense extreme here, and the whole range runs
+   sparse-to-mid by the old scale. Longer lines and
+   bigger cells at the low end. Studies 008 and 009 both
+   eventually stalled — a lens band at the soft bounce,
+   small pockets at the strong one; whether a sparser
+   field helps or hurts the trapping is this study's
+   empirical question, answered by the sims on both
+   seeds, not assumed.
+
+   BELOW: STUDY 009's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 009 (Calvin, 2026-12-24)
+   Branches from Study 008 — everything in 008 carries over
+   unchanged (the r7 balls at 14px diameter with 008's
+   rendering treatment, the centre-bloom zone = BALL_R = 7px,
+   five gradient-offset balls, the fresh drops from the
+   central top band with velocity reset, the midpoint splits
+   at 22px, the wedge-opened junctions at the 24px target,
+   the edge-to-edge field at FIELD_ZOOM 1.35, the 4-10 point
+   deal, border edges omitted, the centre bloom, the
+   all-five loop trigger, Sporadic's fade-glide-fade redeal
+   with the balls paused, the palette, ?ff= support, the
+   caption counters) EXCEPT the one change below, Calvin's
+   direction: "Lets bring up bounce strength again."
+
+   THE CHANGE — THE BOUNCE COMES BACK UP: Study 008 had
+   softened both halves of the bounce; Study 009 restores
+   them to their pre-008 values. Restitution REST 0.72 ->
+   0.84, so a collision keeps more of the ball's energy and
+   the bounce off the lines is springy again; and the
+   solenoid's minimum outgoing speed BUMPER_OUT 120 -> 150
+   px/s, so even the gentlest touch is fired back at full
+   strength. The balls stay r7 — only the bounce changes.
+   Gravity (560) and the 700 px/s clamp are unchanged.
+
+   WHY: 008's extra-seed check (seed 20261231) stalled at
+   t~837s — three balls settled into a shallow horizontal
+   lens band (y~207-225, ~18px tall) and slid sideways
+   forever, wrapping the frame thousands of times without
+   escaping downward; the softer bounce plausibly helped
+   them settle into that slide. The bounce constants
+   consume no RNG, so seed 20261231 in this study deals
+   the SAME field sequence as in 008's extra-seed run —
+   a true rematch against the trapping configuration,
+   trajectories differing only through physics. Whether
+   the stronger bounce breaks balls out of shallow lenses
+   is this study's empirical question, answered by the
+   sims, not assumed.
+
+   BELOW: STUDY 008's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 008 (Calvin, 2026-12-24)
+   Branches from Study 007 — everything in 007 carries over
+   unchanged (five gradient-offset balls, the fresh drops
+   from the central top band with velocity reset, the
+   midpoint splits, the wedge-opened junctions, the
+   edge-to-edge field at FIELD_ZOOM 1.35, the 4-10 point
+   deal, border edges omitted, the centre bloom, the
+   all-five loop trigger, Sporadic's fade-glide-fade redeal
+   with the balls paused, the palette, ?ff= support, the
+   caption counters) EXCEPT the two changes below, both
+   Calvin's direction in one sitting: "Lets make the balls
+   a little bigger so they stand out more but dont get
+   trapped" — and, as an additional delta: "Lets lessen
+   the bounce strength as well."
+
+   CHANGE 1 — THE BALLS GROW: BALL_R 5 -> 7, so the ball
+   diameter goes 10px -> 14px. The balls keep 007's
+   rendering treatment, scaled in proportion: a clean
+   filled disc in the ball's own gradient colour with the
+   room-coloured core at 0.4 x BALL_R (2px at r5, 2.8px
+   at r7). The centre-bloom trigger zone scales with the
+   ball as it always has: zone radius = BALL_R, now 7px.
+   NOTHING in the field compensates — the midpoint split
+   gap stays 22px, the wedge mouths stay trimmed to the
+   24px target, the dot openings stay 2*OPEN_R = 40px —
+   so the bigger ball runs in the field exactly as it is:
+   it clears the nominal openings with ~6-8px of slack,
+   and the wedge mouths that settled under 14px (about
+   4-5% of junction pairs, the cap-bound ultra-acute
+   ones) are simply walls to it now, not doors. Whether
+   that traps it is the study's empirical question,
+   answered by the sims, not assumed.
+
+   CHANGE 2 — THE BOUNCE SOFTENS, BOTH HALVES OF IT:
+   restitution REST 0.84 -> 0.72, so a collision keeps
+   less of the ball's energy and the bounce off the lines
+   is less springy; and the solenoid's minimum outgoing
+   speed BUMPER_OUT 150 -> 120 px/s, so the gentlest
+   touch is fired back more gently too. Gravity (560) and
+   the 700 px/s clamp are unchanged. Bounce counts will
+   naturally fall with the softer bounce; the headline
+   stays whether the loop survives and whether anything
+   pockets.
+
+   BELOW: STUDY 007's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 007 (Calvin, 2026-12-24)
+   Branches from Study 006 — everything in 006 carries over
+   unchanged (five dot-sized gradient balls, bumper kick 150,
+   the midpoint splits, the wedge-opened junctions, the
+   edge-to-edge field at FIELD_ZOOM 1.35, the 4-10 point
+   deal, border edges omitted, the centre bloom, the
+   all-five loop trigger, Sporadic's fade-glide-fade redeal
+   with the balls paused for the transition, the palette,
+   ?ff= support, the caption counters) EXCEPT the one
+   change below, Calvin's direction: "Lets have the balls
+   reset velocity and drop fresh from near center at the
+   top after falling."
+
+   THE CHANGE — FRESH DROPS: a ball that falls through the
+   bottom no longer wraps to the top carrying its position
+   and velocity with it. Instead it respawns at the top,
+   NEAR THE CENTRE horizontally — its entry x is dealt
+   fresh from the sim's RNG inside a central band, x in
+   [DROP_X_LO, DROP_X_HI] = [0.40W, 0.60W] = [288, 432] —
+   entering just above the top edge exactly where the old
+   wrap re-entered (y = -BALL_R - 2), and its velocity
+   RESETS TO ZERO: it drops fresh, gravity taking it from
+   rest, exactly like a new Plinko ball released at the
+   top. No carried horizontal velocity, no carried fall
+   speed. The ball's colour/gradient offset identity is
+   unchanged — it is the same ball, re-dropped. The bottom
+   pass still counts toward the all-five loop tally
+   exactly as before (the per-round flag is set on the
+   fall, the trigger fires when all five have fallen
+   since the last redeal, and only then). Side wraps are
+   UNCHANGED — out one side, in the other, velocity
+   preserved; this change is only about the bottom/top
+   cycle. The top-exit wrap (a live ball bounced out the
+   top re-enters at the bottom) is likewise unchanged.
+   The opening drop at t=0 uses the same fresh-drop rule
+   for all five balls: near-centre entries dealt in the
+   same band, from rest, staggered by entry height (each
+   ball starts 110px higher than the last, so they arrive
+   one after another rather than as one stacked blob).
+   The 006 transition pause is unchanged and is NOT a
+   fall: balls freeze mid-flight during a redeal and
+   resume with their held velocities; nothing resets.
+   Every respawn is logged in sim.respawnLog ({x, y, vx,
+   vy} at the respawn instant) so the fresh-drop rule can
+   be audited exactly.
+
+   BELOW: STUDY 006's HEADER, CARRIED AS HISTORY.
+   PLINKO GEOMETRIES — STUDY 006 (Calvin, 2026-12-24)
+   Branches from Study 005 — everything in 005 carries over
+   unchanged (bumper kick 150, the midpoint splits, five
+   dot-sized gradient balls, the edge-to-edge field at
+   FIELD_ZOOM 1.35, the 4-10 point deal, border edges
+   omitted, the centre bloom, the all-five loop trigger,
+   the palette, ?ff= support, the caption counters) EXCEPT
+   the one change below, Calvin's direction after the 005
+   stall diagnosis: "Open junction wedges."
+
+   THE CHANGE — JUNCTION WEDGES OPENED: 005's surviving
+   stall pocket sat at acute dot junctions: a ball wedged
+   in the wedge between two segments sharing a dot,
+   bouncing between the segments' ENDS (contact at
+   u~0.08-0.12 and u~0.86-0.90), ~60px from the midpoint
+   splits. The mouth of that wedge — the distance between
+   the two segments' near-dot ends, the opening a ball
+   must pass through to leave the wedge at the dot — was
+   as small as ~9px on the tightest junctions, less than
+   the balls' 10px diameter, because 005's angle-aware
+   end offsets (OPEN_R / sin(half-angle), targeting a
+   40px corner opening) are capped at 72px and at
+   0.42 x segment length, and the caps bind exactly on
+   acute angles and short segments. Measured on 005
+   (200 settled deals, every pair of segments at every
+   dot): 6.7% of all wedge mouths were under 24px, and
+   26.2% of acute (<60 deg) pairs were.
+
+   Study 006 adds a wedge-opening pass over the dealt
+   offsets, in buildSegs: for every pair of segments
+   meeting at a dot, if the pair's wedge mouth is under
+   WEDGE_MOUTH = 24px (the balls' 10px diameter plus
+   clear margin), both segments' ends are trimmed
+   further back from the dot — symmetrically, solving
+   for the equal extra trim that brings the mouth to
+   exactly 24px — up to a sane maximum trim per end of
+   WEDGE_TRIM_MAX = 120px and WEDGE_TRIM_FRAC = 0.48 of
+   the segment's length. Pairs already at 24px or wider
+   are untouched, and the pass iterates until no pair
+   improves. Ultra-acute pairs whose required trim
+   exceeds the cap stay under 24px — the audit reports
+   exactly how many. The 005 base offsets, the midpoint
+   split rule (applied AFTER this trim, to whatever
+   spans remain), drawing == collision (the same span
+   list), and everything else are unchanged.
+
+   SECOND DELTA, SAME SITTING — THE REDEAL BECOMES
+   SPORADIC'S, AND THE BALLS HOLD THEIR BREATH (Calvin:
+   "Can the loop trigger fade out the linework and
+   redeal the dots in a motion like sporadic?" — then,
+   superseding: "Lets pause the ball drop until after
+   fade in.") In 003-005 the reposition swapped the web
+   instantly and the dots glided with the new lines
+   already drawn between them, stretching across the
+   frame mid-glide. Now the loop trigger runs a
+   three-phase transition, TRANS_S = 1.35s in total
+   (Plinko rounds run ~8s; Sporadic's 3.5s morph would
+   swallow the round):
+     1. FADE OUT (0.35s): the linework fades to nothing;
+        the dots stay, breathing at their old seats.
+     2. REDEAL GLIDE (0.65s): the dots redeal in the
+        Sporadic motion — survivors glide seat-to-seat,
+        added dots glide out of the centre fading in,
+        dropped dots glide into the centre fading out —
+        with NO linework drawn at all.
+     3. FADE IN (0.35s): the new deal's linework fades
+        back in over the settled dots.
+   And the balls PAUSE for the whole transition: at the
+   trigger every ball freezes exactly where it is,
+   velocity held untouched, and the drop resumes only
+   when the fade-in completes — a held breath, not a
+   reset; no ball loses its motion or is re-dropped.
+   Physics is simply suspended while transT runs, so
+   there are no collision or pass-through questions
+   during the transition: on resume the field is the
+   settled new deal at full opacity. Sim time keeps
+   running through the pause (the pause is real time
+   the piece spends transitioning; the sim reports the
+   transition count and total paused time). The centre
+   bloom is unchanged and composes as-is: its flare
+   still lifts the dots during a transition, and lifts
+   the linework by whatever the fade leaves of it.
+
+   BELOW: STUDY 005's HEADER, CARRIED AS HISTORY.
+   Branches from Study 004 — everything in 004 carries over
+   unchanged (five dot-sized gradient-offset balls, the
+   edge-to-edge field at FIELD_ZOOM 1.35, the 4-10 point
+   deal, border edges omitted, the centre bloom, the
+   all-five loop trigger, the palette, ?ff= support, the
+   caption counters) EXCEPT the two changes below, Calvin's
+   chosen remedy for 004's pocket-trap stall (in 004 the
+   expanded field's long segments formed lens pockets; a
+   pocketed ball juggled vertically forever and the
+   all-five trigger froze the loop — 15 repositions by
+   ~125s, then none in 600s). His words: "Lets reduce
+   bumper strength and add splits at half line length."
+
+   CHANGE 1 — BUMPER STRENGTH REDUCED: the solenoid's
+   minimum outgoing speed on any touch goes from 200 px/s
+   (003/004) back DOWN to 150 px/s, the value Studies
+   001/002 ran at — a calmer juggle in any pocket that
+   does form. Restitution, reflection and the 700 px/s
+   clamp are unchanged.
+
+   CHANGE 2 — SPLITS AT HALF LINE LENGTH: every bumper
+   segment is split at its midpoint. Instead of one
+   continuous span, each segment is drawn AND collided as
+   two half-spans with a gap of SPLIT_GAP = 22px centred
+   exactly at the segment span's midpoint (half the line's
+   length), so every long wall is open at its centre and
+   pockets leak. The gap is 22px against the balls' 10px
+   diameter — passable with real clearance. A span too
+   short to hold both halves plus the gap (span length
+   <= SPLIT_GAP + 2*SPLIT_MIN_HALF) is left whole rather
+   than producing slivers. The angle-aware dot-end
+   openings rule is unchanged — the midpoint split is
+   additional. Drawing and collision read the SAME span
+   list (sim.segSpans), so the drawn gap is exactly the
+   collided gap, as always in this engine.
+
+   CARRIED FROM 004 — THE DELTA BELOW IT: FIVE BALLS, DOT-SIZED, EACH ITS OWN COLOUR
+   (his words: "Lets try 5 balls and make them sized to match
+   the sporadic dots, then offset their starting colors so
+   they each have a different color as they shift the
+   gradient").
+
+   FIVE balls drop (up from three in 003). Each ball is sized
+   to match the Sporadic dots: the mosaic dots are drawn at
+   radius 5px (the draw loop's arc radius 5 at rest), so
+   BALL_R is 5 and the ball diameter is 10px (was 11 / 22px
+   in 001-003). The centre-bloom trigger zone scales with the
+   ball as before: zone radius = BALL_R = 5px.
+
+   The cream ball is gone. Each ball is drawn exactly like a
+   field dot — a clean filled disc at the dots' own radius
+   with the dots' own room-coloured 2px core — but coloured
+   on the field's own gradient, the Sporadic colour clock
+   (pcolMix, palette-index units 0..6 crossfading through the
+   six neons at 0.364/s). Each ball starts at a DIFFERENT
+   offset into the cycle, ball i at i/5 of the cycle (offsets
+   0, 1.2, 2.4, 3.6, 4.8), and every ball keeps shifting
+   through the gradient on the same clock as the field, so
+   the relative offsets — and five visibly different colours
+   — hold at every moment.
+
+   The loop trigger generalises with the count: the bumper
+   reposition fires only when ALL FIVE balls have fallen
+   through the bottom at least once since the last
+   reposition, and the per-round flags then reset. Each ball
+   still wraps bottom-to-top on its own in the meantime, side
+   wraps are unchanged, the entry stagger is 003's (dealt
+   entry positions and staggered heights, so the five do not
+   fall as one stacked blob), and balls still do NOT collide
+   with each other — each interacts only with the bumper
+   lines. The centre bloom fires off ANY of the five balls
+   entering the centre zone, same re-arm rule as 003 (a ball
+   re-arms only after it has left the zone, so one pass
+   through the centre is exactly one bloom).
+
+   SECOND DELTA, SAME SITTING — THE FIELD REACHES THE EDGES
+   (his words: "Lets zoom in or expand the dot and linework
+   grid so that it reaches the edges all around like a
+   field"). In 003 the mosaic sat fitted inside the frame
+   with a dark margin all around — an object floating in the
+   room. Here the dealt field is EXPANDED uniformly about
+   the frame centre by FIELD_ZOOM = 1.35, so the
+   dot-and-linework grid reaches all four frame edges and
+   spills past them: periphery dots and lines sit at or
+   beyond the edges and are clipped by the frame, and the
+   web reads as a field continuing past the frame rather
+   than an object inside it. The field's centre stays on the
+   frame's centre (the centre-bloom geometry depends on it).
+   No bumper lines are drawn along the frame border itself —
+   the no-border-edges rule stands, hull edges of the
+   expanded dot set are still omitted, and what reaches the
+   edges is the mosaic's own interior linework extending
+   out. Collision matches drawing everywhere, edges
+   included: a segment clipped by the frame still collides
+   along its in-frame portion, and the balls wrap as before.
+
+   CARRIED FROM 003, UNCHANGED — THE FIELD: the Sporadic
+   mosaic from the locked Radiolaria v20 source — seeded base
+   points (one near the centre, the rest stratified in radius
+   out to the v20 reach of 0.4715 of the frame) pinwheeled
+   into room dots, a Bowyer-Watson Delaunay triangulation
+   over the expanded points, its unique triangle edges the mosaic linework,
+   with v20's safety net joining any orphan dot to its
+   nearest connected neighbour. The base point count is dealt
+   fresh on every reposition, uniform in 4..10 inclusive; the
+   pinwheel count RP is dealt once per sim (even 6/8/10/12)
+   and held fixed across re-deals. Re-deals handle
+   added/dropped dots the Sporadic morph way: added dots are
+   born at the field centre and glide out during the ~1s
+   morph, fading in; dropped dots glide into the centre and
+   fade out; survivors glide seat-to-seat. Border (hull)
+   edges are omitted entirely — neither drawn nor collided;
+   the frame edges stay wrap-only.
+
+   OPEN AT THE DOTS: every kept edge is drawn AND collided
+   as a segment stopped short of its endpoint dots, with the
+   angle-aware end offsets — at each dot every segment ends
+   OPEN_R / sin(half the tightest angle to a neighbouring
+   segment) back from the dot (capped), so the opening ACROSS
+   every corner is about 2*OPEN_R = 40px whatever the
+   corner's angle, four times the balls' new 10px diameter.
+   An edge that would pass within OPEN_R + 2 of a THIRD dot
+   is refused at deal time. Dots are markers, not colliders —
+   no dot collision.
+
+   THE FIELD BREATHES: every dot drifts on slow
+   phase-shifted sines (±7px, 23s/17s periods — the Sporadic
+   room's own habit), so no pocket in the web can hold a ball
+   in a stable bouncing cycle.
+
+   THE CENTRE BLOOM (003): when a ball's centre passes
+   within the ball's own radius (now 5px) of the frame's
+   exact centre, a bloom wavefront expands from the centre
+   through the whole mosaic: dots and lines flare in their
+   own palette colours in sequence, ordered by their distance
+   from the centre as the wave passes them, then settle back.
+   The wave crosses the field and finishes in ~2.5s. VISUAL
+   ONLY — it changes no physics, no bumper positions, and
+   never triggers a re-deal.
+
+   The balls are free physics (gravity 560 px/s^2,
+   restitution 0.84, the solenoid's 150 px/s minimum outgoing
+   speed on any touch (Study 005, change 1), 700 px/s clamp, substepped at 480 Hz
+   so the balls cannot tunnel), all four frame edges wrap
+   centre-based, and the ONLY reposition trigger is the
+   all-five loop above. Palette from sporadic-radiolaria-v20.html
+   (locked): PAL = #b6ff00 #00ff66 #00f0ff #2e6bff #8b2bff
+   #ff2bd6, room/background #0d0708, cream #e8e2d4 (caption
+   text only now — the balls wear the gradient). Seeded RNG
+   (mulberry32, fixed seed) — the deal sequence is
+   reproducible. Two URL parameters exist only to stage
+   stills: ?bloom= places a ball at the centre so the real
+   centre-zone rule fires (the shipped study triggers the
+   bloom by that rule alone), and ?still=1 holds the
+   pre-stepped frame instead of animating. */
+'use strict';
+
+var W = 720, H = 720;
+var PAL = [[182,255,0],[0,255,102],[0,240,255],[46,107,255],[139,43,255],[255,43,214]];
+var ROOM = '#0d0708', CREAM = '#e8e2d4';
+var SEED = 20261224;
+
+/* physics constants — Study 001's, unchanged */
+var GRAV = 560;          /* px/s^2 */
+var REST = 0.84;         /* restitution on segment bounce (0.84 through
+                            Study 007; Study 008, change 2: softened
+                            to 0.72; Study 009: restored to 0.84 —
+                            "bring up bounce strength again") */
+var BUMPER_OUT = 0;      /* pinball bumper solenoid: any touch fires the
+                            ball back along the normal at at least this
+                            speed, so the ball can never settle in a cup
+                            (150 in 001/002; raised to 200 for 003/004;
+                            Study 005, change 1: reduced back to 150;
+                            Study 008, change 2: softened to 120;
+                            Study 009: restored to 150;
+                            Study 012: REMOVED — set to 0, the bumpers
+                            are passive; a collision returns only the
+                            reflected normal speed x REST, never floored.
+                            The floor branch in collide() stays in place
+                            but can never fire at 0) */
+var SPLIT_GAP = 22;      /* Study 005, change 2: every bumper span is
+                            split at its midpoint with a gap of this
+                            width centred there — 22px against the
+                            balls' diameter (10px in 005-007, 14px
+                            since Study 008), so a ball passes with
+                            real clearance */
+var SPLIT_MIN_HALF = 4;  /* a span no longer than SPLIT_GAP +
+                            2*SPLIT_MIN_HALF is left whole rather than
+                            split into slivers */
+var WEDGE_MOUTH = 24;    /* Study 006: the minimum passable mouth at
+                            every junction wedge — the distance between
+                            the near-dot ends of any two segments sharing
+                            a dot, trimmed open to at least this width
+                            (the balls were 10px across in 006/007 and
+                            are 14px since Study 008; the 24px target
+                            is unchanged — Study 008 does not widen
+                            the field to compensate) */
+var WEDGE_TRIM_MAX = 120;/* Study 006: the sane maximum total end offset
+                            the wedge pass may impose on one segment end */
+var WEDGE_TRIM_FRAC = 0.48; /* Study 006: ... and at most this fraction
+                            of the segment's own length, so a trimmed
+                            segment keeps a middle to stand on */
+var BALL_R = 7;          /* Study 004: the balls were sized to match the
+                            Sporadic dots — the mosaic dots are drawn at
+                            radius 5 (draw loop: arc radius 5 at rest), so
+                            the ball radius was 5, diameter 10 (was 11 / 22
+                            in Studies 001-003). Study 008, change 1:
+                            BALL_R 5 -> 7, diameter 14 — a little bigger
+                            so the balls stand out from the dots they
+                            were sized to match */
+var NBALLS = 7;          /* seven balls (Study 014; five in 004-013, three in 003, one in 001/002) */
+var ENTRY_SLOTS = [22, 110, 198, 286, 434, 522, 610]; /* Study 019: the
+                            two-bank entry slots — 88px step within
+                            each bank, the centre slot removed, a
+                            double-width gap centred on the hollow;
+                            the nearest slots (286, 434) stand 74px
+                            from centre, OUTSIDE the 64px clearing,
+                            so no ball can fall straight to the
+                            target */
+function entrySlot(i){ return ENTRY_SLOTS[i]; } /* Study 019: ball i's
+                            fixed entry slot, read from the table
+                            above. Studies 007-017 dealt the entry
+                            x in the central band [0.40W, 0.60W]
+                            (band and RNG draw removed in 018);
+                            Study 018 spaced the slots evenly by
+                            formula — (i + 0.5) x W / NBALLS, which
+                            put ball 3 at 360, dead centre; 019
+                            keeps the fixed slots but parts the
+                            grid around the centre */
+var PASSES_PER_ROUND = 4; /* Study 021, change 1: the redeal fires only
+                            when EVERY ball has completed at least this
+                            many bottom passes in the current round —
+                            per-ball counters (b.passes), reset for all
+                            balls at the firing. Studies 007-020 fired
+                            on the FIRST fall of the slowest ball; a
+                            round now runs 4x longer (28+ passes) */
+var MORPH_S = 0.65;      /* Study 006, delta 2: the redeal glide phase —
+                            the middle phase of the loop transition */
+var FADE_OUT_S = 0.35;   /* Study 006, delta 2: linework fade-out phase
+                            at the head of the loop transition */
+var FADE_IN_S = 0.35;    /* Study 006, delta 2: linework fade-in phase
+                            at the tail of the loop transition */
+var TRANS_S = FADE_OUT_S + MORPH_S + FADE_IN_S; /* 1.35s total: fade out,
+                            glide, fade in — the balls pause throughout */
+var SUB_H = 1 / 480;     /* physics substep */
+var BLOOM_SPEED = 190;   /* centre bloom wavefront, px/s (delta 3) */
+var BLOOM_W = 110;       /* bloom wave band width, px */
+var BLOOM_END = 2.6;     /* the primary wavefront is over by this many
+                            seconds; Study 016: the bloom clock runs
+                            BLOOM_ECHO_DELAY longer so the echo ripple
+                            can finish the same crossing */
+var BLOOM_ECHO_DELAY = 0.85; /* Study 016: the bloom's echo ripple starts
+                                this many seconds after the primary
+                                wavefront leaves the centre */
+var BLOOM_ECHO_AMP = 0.65;   /* Study 016: the echo's flare strength as a
+                                fraction of the primary's */
+var CENTER_R = 14;       /* Study 013: the centre-bloom trigger zone
+                            radius — its own constant, decoupled from
+                            BALL_R. Through Study 012 the zone WAS
+                            BALL_R (7px: the ball had to centre itself
+                            on the frame's exact centre); here it
+                            doubles to 14px, one full ball diameter */
+var CENTER_CLEAR_R = 64; /* Study 017: the hollowed centre — a clear
+                            disc of this radius around the frame's
+                            exact centre (360, 360). No dot seats
+                            inside it and no collided span intrudes
+                            into it, so the CENTER_R target sits in
+                            open space (see the header) */
+
+var STAR_R = CENTER_R;   /* Study 020: the target star's radius, tied to
+                            CENTER_R (14) — the star exactly marks the
+                            target zone, tip-to-tip 28px. Its own
+                            constant: one number resizes it */
+var STAR_ALPHA = 0.55;   /* Study 020: the star body's alpha — semi-
+                            transparent white light, drawn additively
+                            ('lighter') so ball colours blend through */
+var STAR_TWINKLE_S = 2.2; /* Study 020: the twinkle's main cycle, seconds
+                            (alpha +/-13%, radius +/-5%, plus a +5%
+                            alpha shimmer at 0.63s) — a pure function
+                            of the colour clock sim.ct, no RNG draws */
+
+/* the mosaic field */
+var MAXR = W * 0.4715;   /* v20's room reach: 0.4715 of the frame (136) */
+var FIELD_ZOOM = 1.35;   /* Study 004, second delta: every dealt field is
+                            expanded uniformly about the frame centre by this
+                            factor, so the grid reaches all four frame edges
+                            and spills past them — effective reach
+                            0.4715 x 1.35 ≈ 0.64 of the frame from centre */
+var BASE_LO = 7, BASE_HI = 7;   /* Study 015: the deal is PINNED at exactly 7
+                            base points on EVERY reposition (3..7 varying
+                            in 010-014; 4..10 in 003-009). The count is
+                            fixed; the mosaic itself is still dealt
+                            fresh and random each time — the
+                            reconfiguration remains sporadic. */
+var OPEN_R = 20;         /* clear-disc radius at every dot: the opening
+                            is 2*OPEN_R = 40px vs the ball's diameter
+                            (10px through Study 007, 14px in 008) */
+var WANDER = 7;          /* the field breathes: each dot drifts ±7px on
+                            slow phase-shifted sines (001's constant and
+                            the Sporadic room's habit), so no pocket in
+                            the web can hold the ball in a stable cycle */
+var WAVE_AMP = 3;        /* Study 021, change 2: the spiral wave wander —
+                            peak tangential offset of a dot from its
+                            wandered position, px. Study 023, change 1:
+                            halved 6 -> 3 at Calvin's direction ("make
+                            the spiral wave wander more subtle"); the
+                            wave's shape, stepping and reversals are
+                            unchanged */
+var WAVE_ARMS = 2;       /* Study 021, change 2: spiral arms — the wave
+                            phase winds this many full turns around the
+                            frame centre */
+var WAVE_HOLD_S = 3.0;   /* Study 022: the stepped phase — the wave
+                            HOLDS at one stage for this many seconds,
+                            its phase (and every dot's wave offset)
+                            exactly frozen; the dots' own +/-7px
+                            wander is separate and untouched */
+var WAVE_GLIDE_S = 0.6;  /* Study 022: after each hold the phase
+                            ADVANCES one stage over this many seconds,
+                            smoothstep-eased — a quick settle into
+                            the next stage, never a snap */
+var WAVE_TURN_GLIDE_S = 1.2; /* Study 023, change 3: the TURN glide —
+                            when a slot's direction draw flips the
+                            wave, that glide runs this long (twice
+                            WAVE_GLIDE_S) on the quintic smootherstep
+                            (slope and curvature zero at both ends), so
+                            the wave turns like a tide: phase velocity
+                            eases down through the turn and back up
+                            the other way, peaking at 62.5% of an
+                            ordinary glide's peak — the turn is never
+                            the fastest motion in the piece */
+var WAVE_STEPS = 8;      /* Study 022: stages per full wave cycle —
+                            each stage advances the phase by 2pi/8 */
+var WAVE_FLIP_P = 0.25;  /* Study 022: at the moment each glide
+                            begins, the wave's direction flips with
+                            this probability — a reversal every ~4
+                            stages on average, drawn on the dedicated
+                            wave RNG (see WAVE_SEED) */
+var WAVE_SEED = 20261225; /* Study 022: the wave RNG's seed — its own
+                            mulberry32 stream, drawn ONLY for
+                            direction flips; the deal/respawn RNG
+                            never sees a wave draw */
+var WAVE_PERIOD_S = WAVE_STEPS * (WAVE_HOLD_S + WAVE_GLIDE_S);
+                         /* Study 022: the full stepped cycle, DERIVED:
+                            8 x (3.0 + 0.6) = 28.8s. In Study 021 this
+                            constant was the continuous phase period
+                            (24s, the phase flowing without pause) and
+                            drove the wave directly; here it names
+                            only the stepped cycle's total length —
+                            the phase itself is the sim's state
+                            (sim.wave, advanced in step()). Study 023,
+                            change 3: with turn glides a realised cycle
+                            runs longer — 28.8s is the all-ordinary
+                            floor; each reversal in the cycle adds
+                            WAVE_TURN_GLIDE_S - WAVE_GLIDE_S = 0.6s */
+var WAVE_TWIST_PX = 240; /* Study 021, change 2: the radial twist scale,
+                            px — the phase advances 1 radian per this
+                            many px of seat radius; this radial term is
+                            what makes the pattern a SPIRAL rather than
+                            concentric rings */
+
+function mulberry32(a){
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+/* Sporadic v20's colour mix, same rate: each point's dealt palette
+   index crossfades slowly through the six neons, desynchronised. */
+function pcolMix(k, ci, ct){
+  var f = (ci + ct * 0.364 + k * 0.61) % 6; if (f < 0) f += 6;
+  var i0 = Math.floor(f), fr = f - i0; fr = fr * fr * (3 - 2 * fr);
+  var c1 = PAL[i0], c2 = PAL[(i0 + 1) % 6];
+  return [Math.round(c1[0] + (c2[0] - c1[0]) * fr),
+          Math.round(c1[1] + (c2[1] - c1[1]) * fr),
+          Math.round(c1[2] + (c2[2] - c1[2]) * fr)];
+}
+function smooth(t){ return t * t * (3 - 2 * t); }
+function smootherstep(t){ return t * t * t * (t * (t * 6 - 15) + 10); }
+                         /* Study 023, change 3: the quintic ease used
+                            by turn glides — slope and curvature both
+                            zero at t = 0 and t = 1, so phase
+                            acceleration eases in and out instead of
+                            snapping (~13 rad/s^2 at a smoothstep join,
+                            per the diagnosis in the header) */
+
+/* Study 021, change 2 (its phase stepped and reversing in
+   022): the spiral wave offset for a dot settled at
+   (sx, sy), given the sim's current wave phase ph0. The
+   offset is purely TANGENTIAL (perpendicular to the
+   seat's radius): magnitude WAVE_AMP x sin(phase) along
+   (-sin theta, cos theta), with
+     phase = WAVE_ARMS x theta + r / WAVE_TWIST_PX - ph0
+   and (r, theta) the seat's polar coordinates about the
+   centre. (Study 021 computed the phase from t directly
+   and it flowed continuously; Study 022's phase is the
+   sim's stepped, occasionally reversing state — see
+   sim.wave and advanceWave in createSim.) A pure
+   deterministic function of (seat, ph0) — no RNG draws.
+   Seats at the centre (r ~ 0) get no offset: the
+   tangential direction is undefined there, and the hollow
+   keeps real dot seats away from it in any case. */
+function spiralWave(sx, sy, ph0){
+  var dx = sx - W / 2, dy = sy - H / 2;
+  var r = Math.sqrt(dx * dx + dy * dy);
+  if (r < 1e-6) return [0, 0];
+  var th = Math.atan2(dy, dx);
+  var ph = WAVE_ARMS * th + r / WAVE_TWIST_PX - ph0;
+  var m = WAVE_AMP * Math.sin(ph);
+  return [-dy / r * m, dx / r * m];
+}
+
+/* v20's Delaunay mosaic (mosaicSheet, study 123), ported verbatim in
+   structure: Bowyer-Watson from one huge scaffolding triangle, the
+   unique triangle edges are the mosaic, and any dot a degenerate
+   seating leaves tileless joins its nearest connected neighbour. */
+function delaunayEdges(pts){
+  var cx = W / 2, cy = H / 2, n2 = pts.length;
+  var R2 = W * 20;
+  var all = pts.concat([[cx - R2, cy - R2 / 2], [cx + R2, cy - R2 / 2], [cx, cy + R2]]);
+  var tris = [[n2, n2 + 1, n2 + 2]];
+  function inCirc(t, p){
+    var a = all[t[0]], b = all[t[1]], c = all[t[2]];
+    var d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]));
+    if (Math.abs(d) < 1e-9) return false;
+    var a2 = a[0] * a[0] + a[1] * a[1], b2 = b[0] * b[0] + b[1] * b[1], c2 = c[0] * c[0] + c[1] * c[1];
+    var ux = (a2 * (b[1] - c[1]) + b2 * (c[1] - a[1]) + c2 * (a[1] - b[1])) / d;
+    var uy = (a2 * (c[0] - b[0]) + b2 * (a[0] - c[0]) + c2 * (b[0] - a[0])) / d;
+    var r2 = (a[0] - ux) * (a[0] - ux) + (a[1] - uy) * (a[1] - uy);
+    var p2 = (p[0] - ux) * (p[0] - ux) + (p[1] - uy) * (p[1] - uy);
+    return p2 < r2 * (1 - 1e-10); /* a dot exactly on the circle leaves the tiles standing (v20) */
+  }
+  for (var ii = 0; ii < n2; ii++){
+    var bad = [], keep = [];
+    for (var ti = 0; ti < tris.length; ti++) (inCirc(tris[ti], all[ii]) ? bad : keep).push(tris[ti]);
+    var edgeCount = {}, edgeOf = {};
+    for (var bi2 = 0; bi2 < bad.length; bi2++){
+      for (var ei4 = 0; ei4 < 3; ei4++){
+        var u = bad[bi2][ei4], v = bad[bi2][(ei4 + 1) % 3];
+        var key = Math.min(u, v) + '_' + Math.max(u, v);
+        edgeCount[key] = (edgeCount[key] || 0) + 1; edgeOf[key] = [u, v];
+      }
+    }
+    tris = keep;
+    for (var kk3 in edgeCount){
+      if (edgeCount[kk3] !== 1) continue;
+      var e = edgeOf[kk3];
+      var cross = (all[e[1]][0] - all[e[0]][0]) * (all[ii][1] - all[e[0]][1]) - (all[e[1]][1] - all[e[0]][1]) * (all[ii][0] - all[e[0]][0]);
+      if (Math.abs(cross) < 1e-7) continue; /* collinear along a symmetry ray */
+      tris.push([e[0], e[1], ii]);
+    }
+  }
+  tris = tris.filter(function(t){ return t[0] < n2 && t[1] < n2 && t[2] < n2; });
+  var seen2 = {}, edges = [], deg = new Array(n2).fill(0);
+  for (var tj = 0; tj < tris.length; tj++){
+    for (var ej = 0; ej < 3; ej++){
+      var u2 = tris[tj][ej], v2 = tris[tj][(ej + 1) % 3];
+      var key2 = Math.min(u2, v2) + '_' + Math.max(u2, v2);
+      if (seen2[key2]) continue;
+      seen2[key2] = 1; edges.push([u2, v2]); deg[u2]++; deg[v2]++;
+    }
+  }
+  for (var di = 0; di < n2; di++){
+    if (deg[di] > 0) continue;
+    var bI2 = -1, bD2 = Infinity;
+    for (var dj = 0; dj < n2; dj++){ if (dj === di || deg[dj] === 0) continue;
+      var ex3 = pts[dj][0] - pts[di][0], ey3 = pts[dj][1] - pts[di][1], ed3 = ex3 * ex3 + ey3 * ey3;
+      if (ed3 < bD2){ bD2 = ed3; bI2 = dj; }
+    }
+    if (bI2 >= 0){ edges.push([di, bI2]); deg[di]++; deg[bI2]++; }
+  }
+  return edges;
+}
+
+function createSim(seed, opts){
+  opts = opts || {};
+  var G = (typeof opts.grav === 'number') ? opts.grav : GRAV; /* test hooks only; default physics untouched */
+  var WA = (typeof opts.wander === 'number') ? opts.wander : WANDER;
+  var rng = mulberry32(seed);
+  function rr(a, b){ return a + (b - a) * rng(); }
+  var waveRng = mulberry32(WAVE_SEED);   /* Study 022: the wave's OWN
+                                            rng (direction flips only) —
+                                            the deal/respawn stream above
+                                            is never drawn by the wave */
+
+  /* the pinwheel count, dealt once per sim from v20's range (135:
+     6 through 12 rotations, unmirrored) — even counts only, so the
+     rim alignment below can stand a copy at both 0 and 180 degrees.
+     Held fixed across re-deals so every dot keeps its identity
+     through the glide, as in 001. */
+  var RP = 2 * (3 + Math.floor(rr(0, 4)));
+
+  var sim = {
+    t: 0, ct: 0, RP: RP,
+    dots: [],       /* {x,y, mx,my, fx,fy, tx,ty, ci, wp,wq, al,alF,fin} — m = morph
+                       position (f=from, t=target of the current glide);
+                       x,y = m + the dot's wander offset, recomputed
+                       every substep; collisions and drawing read x,y */
+    segs: [],       /* [i, j] mosaic edges — every drawn one is a live bumper */
+    segOff: [],     /* per-segment end clips: [OPEN_R, OPEN_R] */
+    morphT: MORPH_S,
+    transT: -1,     /* Study 006, delta 2: the loop-transition clock;
+                       -1 = no transition running. While it runs the
+                       balls are paused and the linework fades */
+    pendingDeal: false, /* the redeal fires when transT crosses the
+                       fade-out phase boundary */
+    lineAlpha: 1,   /* the linework's current fade multiplier */
+    balls: [],      /* seven independent physics balls (Study 014; five in 004-013):
+                       {x,y,vx,vy, slotX (Study 019: the ball's fixed
+                        entry slot from the two-bank table, set once
+                        at creation), live, passed
+                        (Study 021: this ball has completed its
+                        PASSES_PER_ROUND falls this round), passes
+                        (Study 021: this ball's bottom-pass count in
+                        the current round), cArm (centre-bloom
+                        trigger armed), co (this ball's offset into the
+                        colour gradient, in palette-index units: ball i
+                        sits at i * 6/7)} */
+    bloomT: -1,     /* centre bloom clock; -1 = no bloom running (delta 3) */
+    bloomPending: false, /* Study 023: a centre trigger that lands while
+                       a bloom is in flight queues here instead of
+                       resetting the bloom clock (022's trigger reset
+                       bloomT = 0 unconditionally, cutting the in-flight
+                       bloom short — diagnosis item (c)); the queued
+                       bloom starts the instant the running one
+                       completes its full course */
+    bloomStarts: 0, /* Study 023: blooms actually started (by trigger or
+                       by queued chain) — the bloom-lifetime audit's
+                       denominator */
+    loopWait: false, /* Study 023: the round's four-fall condition has
+                       been met while a bloom is in flight — the balls
+                       are paused and the redeal transition waits until
+                       the bloom system is fully idle before the fade
+                       begins (diagnosis item (a): 022 started the
+                       fade over the bloom, masking its tail) */
+    waveT: 0,       /* Study 023, change 2: the wave's OWN clock — an
+                       accumulator advanced only by advanceWave(dt)
+                       from the frame's dt; nothing else in the sim
+                       reads or writes it, and the wave reads no
+                       other clock */
+    respawnLog: [], /* Study 007: one entry per fresh drop — {x, y, vx, vy}
+                       recorded at the respawn instant, so the fresh-drop
+                       rule (Study 019: entry x = the ball's own fixed
+                       two-bank slot, velocity exactly zero) can be
+                       audited
+                       exactly */
+    nBase: 0,       /* the current deal's base point count (7, pinned in Study 015) */
+    dying: [],      /* dropped dots gliding into the centre, fading out */
+    wave: { stage: 0, dir: 1, slot: 0, drawn: false, phase: 0, slotStart: 0, glideLen: WAVE_GLIDE_S, turn: false },
+                       /* Study 023, change 3: slotStart (the wave
+                          time the current slot began), glideLen (this
+                          slot's glide length — WAVE_TURN_GLIDE_S on a
+                          turn slot, WAVE_GLIDE_S otherwise) and turn
+                          (this slot's draw flipped the direction) join
+                          the state: a turn slot is longer, so the
+                          schedule is accumulated slot by slot, not
+                          read off a fixed 3.6s grid */
+                       /* Study 022: the stepped, reversing wave phase
+                          state — stage (the accumulated stage
+                          position, any integer), dir (+1 / -1), slot
+                          (the current hold+glide slot index), drawn
+                          (this slot's direction draw has happened),
+                          phase (the current phase; see advanceWave) */
+    waveLog: [],    /* Study 022: one entry per wave glide —
+                       {t, from, to, dir, flipped} — so the phase
+                       history can be audited exactly */
+    counts: { bounces: 0, bottomWraps: 0, topWraps: 0, sideWraps: 0, repositions: 0, centers: 0, transitions: 0 },
+    stats: { mosaicEdges: 0, refusedThird: 0, shortEdges: 0, hullDropped: 0, wedgePairs: 0, wedgeBelow: 0, wedgeMin: 0, pausedTime: 0, clearRemoved: 0, clearDots: 0 }
+  };
+
+  /* deal the base points and pinwheel them into the room, v20-style:
+     each base point casts RP copies at its own radius, stepped
+     2pi/RP apart, the whole field fitted inside MAXR of centre.
+     Deals are retried (same seeded stream) until no two placed dots
+     sit closer than 18px, so the Delaunay seats cleanly. */
+  function dealPositions(nBase){
+    var best = null, bestMin = -1, tries = 0;
+    while (tries < 80){
+      tries++;
+      var base = [], i;
+      base.push({ r: rr(38, 60), a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      for (i = 1; i < nBase - 1; i++){
+        base.push({ r: MAXR * (0.30 + 0.58 * (i - 1 + rr(0, 1)) / (nBase - 2)),
+                    a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      }
+      /* the outermost point, dealt near the v20 reach; the whole
+         deal is then rotated so this point's pinwheel casts a copy
+         at angle 0 (and, RP being even, at 180) — rim dots standing
+         on the frame's horizontal axis (beyond the sides themselves
+         since the Study 004 field expansion) */
+      base.push({ r: MAXR * (0.95 + 0.05 * rr(0, 1)), a: rr(0, 6.2831853), ci: Math.floor(rr(0, 6)) });
+      var rot = -base[nBase - 1].a;
+      for (i = 0; i < nBase; i++) base[i].a += rot;
+      var pts = [], cis = [];
+      for (i = 0; i < nBase; i++){
+        for (var kk = 0; kk < RP; kk++){
+          var a1 = base[i].a + kk * (6.2831853 / RP);
+          pts.push([W / 2 + base[i].r * Math.cos(a1), H / 2 + base[i].r * Math.sin(a1)]);
+          cis.push(base[i].ci);
+        }
+      }
+      /* Study 004, second delta: expand the whole dealt field
+         uniformly about the frame centre (FIELD_ZOOM), so the
+         grid reaches the frame edges all around and spills past
+         them — dots and linework at the periphery sit at or
+         beyond the edges and are clipped by the frame */
+      for (i = 0; i < pts.length; i++){
+        pts[i] = [W / 2 + (pts[i][0] - W / 2) * FIELD_ZOOM, H / 2 + (pts[i][1] - H / 2) * FIELD_ZOOM];
+      }
+      var minD = Infinity;
+      for (i = 0; i < pts.length; i++) for (var j = i + 1; j < pts.length; j++){
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1], d = dx * dx + dy * dy;
+        if (d < minD) minD = d;
+      }
+      minD = Math.sqrt(minD);
+      if (minD > bestMin){ bestMin = minD; best = { pts: pts, cis: cis }; }
+      if (minD >= 18) break;
+    }
+    best.nBase = nBase;
+    return best;
+  }
+
+  function segDist(px, py, A, B){ /* distance from a point to a segment span */
+    var abx = B[0] - A[0], aby = B[1] - A[1];
+    var len2 = abx * abx + aby * aby;
+    var u = len2 < 1e-9 ? 0 : ((px - A[0]) * abx + (py - A[1]) * aby) / len2;
+    u = u < 0 ? 0 : (u > 1 ? 1 : u);
+    var qx = A[0] + abx * u, qy = A[1] + aby * u;
+    return Math.sqrt((px - qx) * (px - qx) + (py - qy) * (py - qy));
+  }
+
+  /* build the bumper web from a dealt field: Delaunay mosaic edges,
+     minus the border (hull) edges (Study 003: omitted entirely —
+     neither drawn nor collided), minus any edge whose span would
+     pass within OPEN_R + 2 of a third dot (it would intrude into
+     that dot's opening), with v20's orphan safety net re-applied
+     under the same rules. */
+  function buildSegs(pts){
+    var edges = delaunayEdges(pts), i, j;
+    sim.stats.mosaicEdges = edges.length;
+    /* border (hull) edges — every other dot on one side of their
+       line — are OMITTED in Study 003 (Calvin: they tend to block
+       out the falling ball): dropped from drawing AND collision,
+       so the intrusion rule below needs no rim exemption either */
+    function isBorder(e){
+      var A = pts[e[0]], B = pts[e[1]], pos = false, neg = false;
+      for (var j2 = 0; j2 < pts.length; j2++){
+        if (j2 === e[0] || j2 === e[1]) continue;
+        var cr = (B[0] - A[0]) * (pts[j2][1] - A[1]) - (B[1] - A[1]) * (pts[j2][0] - A[0]);
+        if (cr > 1e-6) pos = true; else if (cr < -1e-6) neg = true;
+        if (pos && neg) return false;
+      }
+      return true;
+    }
+    function intrudes(e){
+      for (var d = 0; d < pts.length; d++){
+        if (d === e[0] || d === e[1]) continue;
+        if (segDist(pts[d][0], pts[d][1], pts[e[0]], pts[e[1]]) < OPEN_R + 2) return true;
+      }
+      return false;
+    }
+    var segs = [], deg = pts.map(function(){ return 0; });
+    sim.stats.hullDropped = 0;
+    for (i = 0; i < edges.length; i++){
+      if (isBorder(edges[i])){ sim.stats.hullDropped++; continue; }
+      if (intrudes(edges[i])){ sim.stats.refusedThird++; continue; }
+      segs.push(edges[i]); deg[edges[i][0]]++; deg[edges[i][1]]++;
+    }
+    for (i = 0; i < pts.length; i++){
+      if (deg[i] > 0) continue;
+      var cand = [];
+      for (j = 0; j < pts.length; j++){ if (j === i || deg[j] === 0) continue;
+        var dx = pts[j][0] - pts[i][0], dy = pts[j][1] - pts[i][1];
+        cand.push([dx * dx + dy * dy, j]);
+      }
+      cand.sort(function(a, b){ return a[0] - b[0]; });
+      for (var c = 0; c < cand.length; c++){
+        if (!isBorder([i, cand[c][1]]) && !intrudes([i, cand[c][1]])){ segs.push([i, cand[c][1]]); deg[i]++; deg[cand[c][1]]++; break; }
+      }
+    }
+    /* per-segment end offsets, 001's rule: at each endpoint, find
+       the tightest angle to any other segment at the same dot; end
+       this segment OPEN_R / sin(angle/2) back from the dot
+       (capped), so the opening across the junction is about
+       2*OPEN_R at any angle — acute corners open widest */
+    function segOffsets(){
+      function unit(p, q){ var vx = pts[q][0] - pts[p][0], vy = pts[q][1] - pts[p][1], L = Math.sqrt(vx * vx + vy * vy); return [vx / L, vy / L]; }
+      function segLenOf(sg){ var A = pts[sg[0]], B = pts[sg[1]]; return Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1])); }
+      /* the base offsets, 001's rule unchanged (005): OPEN_R /
+         sin(half the tightest angle at the dot), capped */
+      var offs = segs.map(function(sg){
+        var out = [];
+        [0, 1].forEach(function(end){
+          var p = sg[end], q = sg[1 - end], u = unit(p, q), minSin = 1;
+          for (var s2 = 0; s2 < segs.length; s2++){
+            var a = segs[s2][0], b = segs[s2][1], o = (a === p) ? b : (b === p) ? a : -1;
+            if (o < 0 || o === q) continue;
+            var v = unit(p, o), cos = Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1]));
+            var sinHalf = Math.sqrt((1 - cos) / 2);
+            if (sinHalf < minSin) minSin = sinHalf;
+          }
+          out[end] = Math.min(OPEN_R / Math.max(minSin, 0.15), 72, segLenOf(sg) * 0.42);
+        });
+        return out;
+      });
+      /* Study 006 — the wedge-opening pass: for every pair of
+         segments meeting at a dot, the wedge mouth is the
+         distance between the pair's near-dot ends. Wherever
+         that mouth is under WEDGE_MOUTH, trim BOTH ends back
+         by the equal extra amount that would bring the mouth
+         to exactly WEDGE_MOUTH (solved on the pair's angle),
+         each end capped at WEDGE_TRIM_MAX and at
+         WEDGE_TRIM_FRAC of its segment's length; iterate
+         until a full pass improves nothing. Pairs at or
+         above WEDGE_MOUTH are never touched. Near-parallel
+         pairs (angle ~0) cannot be opened by symmetric trim
+         and are skipped — the stats below count whatever is
+         left under the target. */
+      var inc = {};
+      segs.forEach(function(sg, i){
+        [0, 1].forEach(function(end){
+          var p = sg[end], u = unit(p, sg[1 - end]);
+          (inc[p] = inc[p] || []).push({ i: i, end: end, ux: u[0], uy: u[1], len: segLenOf(sg) });
+        });
+      });
+      function capFor(e){ return Math.min(WEDGE_TRIM_MAX, e.len * WEDGE_TRIM_FRAC); }
+      for (var pass = 0; pass < 8; pass++){
+        var changed = false;
+        for (var p in inc){
+          var list = inc[p], P = pts[p];
+          for (var a2 = 0; a2 < list.length; a2++) for (var b2 = a2 + 1; b2 < list.length; b2++){
+            var e1 = list[a2], e2 = list[b2];
+            var o1 = offs[e1.i][e1.end], o2 = offs[e2.i][e2.end];
+            var dx = e1.ux * o1 - e2.ux * o2, dy = e1.uy * o1 - e2.uy * o2;
+            var m2 = dx * dx + dy * dy;
+            if (m2 >= WEDGE_MOUTH * WEDGE_MOUTH) continue;
+            var cos2 = Math.max(-1, Math.min(1, e1.ux * e2.ux + e1.uy * e2.uy));
+            var Aq = 2 * (1 - cos2);
+            if (Aq < 1e-6) continue;
+            var Bq = (o1 + o2) * Aq, Cq = m2 - WEDGE_MOUTH * WEDGE_MOUTH;
+            var disc = Bq * Bq - 4 * Aq * Cq;
+            if (disc < 0) continue;
+            var dTrim = (-Bq + Math.sqrt(disc)) / (2 * Aq);
+            if (!(dTrim > 0)) continue;
+            var d1 = Math.min(dTrim, Math.max(0, capFor(e1) - o1));
+            var d2 = Math.min(dTrim, Math.max(0, capFor(e2) - o2));
+            if (d1 > 0.001){ offs[e1.i][e1.end] += d1; changed = true; }
+            if (d2 > 0.001){ offs[e2.i][e2.end] += d2; changed = true; }
+          }
+        }
+        if (!changed) break;
+      }
+      /* wedge stats for this deal, on the final offsets */
+      var wPairs = 0, wBelow = 0, wMin = Infinity;
+      for (var p2 in inc){
+        var list2 = inc[p2];
+        for (var a3 = 0; a3 < list2.length; a3++) for (var b3 = a3 + 1; b3 < list2.length; b3++){
+          var f1 = list2[a3], f2 = list2[b3];
+          var gx = f1.ux * offs[f1.i][f1.end] - f2.ux * offs[f2.i][f2.end];
+          var gy = f1.uy * offs[f1.i][f1.end] - f2.uy * offs[f2.i][f2.end];
+          var mm = Math.sqrt(gx * gx + gy * gy);
+          wPairs++; if (mm < WEDGE_MOUTH) wBelow++; if (mm < wMin) wMin = mm;
+        }
+      }
+      sim.stats.wedgePairs = wPairs; sim.stats.wedgeBelow = wBelow;
+      sim.stats.wedgeMin = (wPairs && wMin < Infinity) ? wMin : 0;
+      return offs;
+    }
+    var offs = segOffsets(), short = 0;
+    for (i = 0; i < segs.length; i++){
+      var A = pts[segs[i][0]], B = pts[segs[i][1]];
+      var L = Math.sqrt((B[0] - A[0]) * (B[0] - A[0]) + (B[1] - A[1]) * (B[1] - A[1]));
+      if (L < offs[i][0] + offs[i][1] + 8) short++;
+    }
+    sim.stats.shortEdges = short;
+    return { segs: segs, offs: offs };
+  }
+
+  /* deal a new field: the base point count is dealt fresh every
+     time (Calvin's 3-7); dots glide from where they stand to the
+     new deal — added dots are born at the centre and glide out
+     fading in, dropped dots glide into the centre and fade out
+     (the Sporadic morph's way with a changing count) */
+  sim.deal = function(first){
+    var nBase = BASE_LO + Math.floor(rr(0, BASE_HI - BASE_LO + 1));
+    var dealt = dealPositions(nBase), pts = dealt.pts, i;
+    sim.nBase = nBase;
+    /* Study 017: hollow the centre — dots whose settled seats
+       fall inside the CENTER_CLEAR_R disc are removed from
+       the deal entirely (not drawn, carrying no spans); the
+       web below is then built from the surviving dots alone,
+       and any surviving span that still crosses the disc is
+       clipped in segSpans */
+    var keptPts = [], keptCis = [], nRemoved = 0;
+    for (i = 0; i < pts.length; i++){
+      var hdx = pts[i][0] - W / 2, hdy = pts[i][1] - H / 2;
+      if (hdx * hdx + hdy * hdy < CENTER_CLEAR_R * CENTER_CLEAR_R) nRemoved++;
+      else { keptPts.push(pts[i]); keptCis.push(dealt.cis[i]); }
+    }
+    pts = keptPts; dealt.cis = keptCis;
+    sim.stats.clearRemoved = nRemoved;
+    sim.stats.clearDots = pts.length;
+    if (first){
+      sim.dots = pts.map(function(p, idx){
+        return { x: p[0], y: p[1], mx: p[0], my: p[1], fx: p[0], fy: p[1], tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                 wp: rr(0, 6.2831853), wq: rr(0, 6.2831853), al: 1, alF: 1, fin: false };
+      });
+      sim.dying = [];
+    } else {
+      var old = sim.dots, cx = W / 2, cy = H / 2;
+      sim.dots = pts.map(function(p, idx){
+        var o = old[idx];
+        if (o) return { x: o.x, y: o.y, mx: o.mx, my: o.my, fx: o.mx, fy: o.my, tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                        wp: o.wp, wq: o.wq, al: o.al, alF: o.al, fin: o.fin };
+        return { x: cx, y: cy, mx: cx, my: cy, fx: cx, fy: cy, tx: p[0], ty: p[1], ci: dealt.cis[idx],
+                 wp: rr(0, 6.2831853), wq: rr(0, 6.2831853), al: 0, alF: 0, fin: true };
+      });
+      sim.dying = [];
+      for (i = pts.length; i < old.length; i++){
+        var od = old[i];
+        sim.dying.push({ x: od.x, y: od.y, mx: od.mx, my: od.my, fx: od.mx, fy: od.my, tx: cx, ty: cy, ci: od.ci,
+                         wp: od.wp, wq: od.wq, al: od.al, alF: od.al, fin: false });
+      }
+      sim.morphT = 0;
+    }
+    var built = buildSegs(pts);
+    sim.segs = built.segs;
+    sim.segOff = built.offs;
+  };
+
+  /* the clipped (drawn, collided) geometry of one segment, from the
+     dots' CURRENT positions — the single source both the collision
+     and the tests read. Returns null when the segment leaves no stub. */
+  sim.segGeom = function(i){
+    var s = sim.segs[i];
+    var A0 = sim.dots[s[0]], B0 = sim.dots[s[1]];
+    var L0 = Math.sqrt((B0.x - A0.x) * (B0.x - A0.x) + (B0.y - A0.y) * (B0.y - A0.y));
+    var oA = sim.segOff[i][0], oB = sim.segOff[i][1];
+    if (L0 < oA + oB + 8) return null;
+    var ux = (B0.x - A0.x) / L0, uy = (B0.y - A0.y) / L0;
+    return { ax: A0.x + ux * oA, ay: A0.y + uy * oA, bx: B0.x - ux * oB, by: B0.y - uy * oB };
+  };
+
+  /* Study 005, change 2 — the midpoint split: the span list of
+     one segment, the SINGLE source both drawing and collision
+     read, so the drawn spans are exactly the collided spans.
+     Every span long enough is split at its midpoint (half its
+     length) into two half-spans with a SPLIT_GAP-wide gap
+     centred exactly at the midpoint; a span too short to hold
+     both halves plus the gap is left whole. */
+  /* Study 017: clip one span against the centre clearing —
+     returns the part(s) of the span lying OUTSIDE the
+     CENTER_CLEAR_R disc around the frame centre: a span
+     crossing the whole disc becomes two spans ending on the
+     circle, a span ending inside keeps only its outside
+     part, a span wholly inside vanishes; parts shorter
+     than 1px are dropped as slivers */
+  function clipClear(g){
+    var cx = W / 2, cy = H / 2, R = CENTER_CLEAR_R;
+    var dx = g.bx - g.ax, dy = g.by - g.ay;
+    var fx = g.ax - cx, fy = g.ay - cy;
+    var a = dx * dx + dy * dy;
+    if (a < 1e-12) return (fx * fx + fy * fy >= R * R) ? [g] : [];
+    var b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - R * R;
+    var disc = b * b - 4 * a * c;
+    if (disc <= 0) return [g];   /* the span never crosses the circle;
+                                    being a straight span it then lies
+                                    wholly outside (a wholly-inside span
+                                    would force two crossings) */
+    var sq = Math.sqrt(disc);
+    var t1 = (-b - sq) / (2 * a), t2 = (-b + sq) / (2 * a);
+    var out = [];
+    function part(ta, tb){
+      if (tb - ta < 1e-9) return;
+      var s = { ax: g.ax + dx * ta, ay: g.ay + dy * ta, bx: g.ax + dx * tb, by: g.ay + dy * tb };
+      var ddx = s.bx - s.ax, ddy = s.by - s.ay;
+      if (ddx * ddx + ddy * ddy >= 1) out.push(s);
+    }
+    if (t1 > 0) part(0, Math.min(t1, 1));
+    if (t2 < 1) part(Math.max(t2, 0), 1);
+    return out;
+  }
+
+  sim.segSpans = function(i){
+    var g = sim.segGeom(i);
+    if (!g) return [];
+    var dx = g.bx - g.ax, dy = g.by - g.ay;
+    var L = Math.sqrt(dx * dx + dy * dy);
+    var raw;
+    if (L <= SPLIT_GAP + 2 * SPLIT_MIN_HALF) raw = [g];
+    else {
+      var ux = dx / L, uy = dy / L, hg = SPLIT_GAP / 2;
+      var mx = (g.ax + g.bx) / 2, my = (g.ay + g.by) / 2;
+      raw = [
+        { ax: g.ax, ay: g.ay, bx: mx - ux * hg, by: my - uy * hg },
+        { ax: mx + ux * hg, ay: my + uy * hg, bx: g.bx, by: g.by }
+      ];
+    }
+    /* Study 017: the centre-clearing clip — the last trim in
+       the pipeline, applied to the LIVE spans, so no drawn
+       or collided span ever intrudes into the hollow */
+    var out = [];
+    for (var ci2 = 0; ci2 < raw.length; ci2++){
+      var parts = clipClear(raw[ci2]);
+      for (var pi2 = 0; pi2 < parts.length; pi2++) out.push(parts[pi2]);
+    }
+    return out;
+  };
+
+  sim.deal(true);
+  /* seven balls, each carrying its own offset into the colour
+     gradient — ball i starts i/7 of the palette cycle along
+     (Study 014; i/5 in 004-013) and rides the field's colour
+     clock from there (Study 004). Study 007: the opening drop
+     obeys the same fresh-drop rule as every respawn — velocity
+     exactly zero, the ball dropping from rest. Study 019: the
+     entry x is the ball's own fixed slot, entrySlot(i) read
+     from the two-bank table — the slots parted around the
+     centre, NOT a dealt band value and NOT Study 018's even
+     grid (which put a slot at dead centre); the stagger is
+     by entry height (each ball starts 110px higher than the
+     last, so the seven arrive one after another rather than
+     as one stacked blob) */
+  sim.balls = [];
+  for (var bi2 = 0; bi2 < NBALLS; bi2++){
+    sim.balls.push({ x: entrySlot(bi2), slotX: entrySlot(bi2), y: -BALL_R - 2 - bi2 * 110, vx: 0, vy: 0,
+                     live: false, passed: false, passes: 0, cArm: true, co: bi2 * (6 / NBALLS) });
+  }
+
+  function collide(b){
+    var i;
+    for (i = 0; i < sim.segs.length; i++){
+      var spans = sim.segSpans(i);   /* Study 005: collide the split spans */
+      for (var si = 0; si < spans.length; si++){
+      var g = spans[si];
+      var abx = g.bx - g.ax, aby = g.by - g.ay;
+      var len2 = abx * abx + aby * aby; if (len2 < 1e-9) continue;
+      var u = ((b.x - g.ax) * abx + (b.y - g.ay) * aby) / len2;
+      u = u < 0 ? 0 : (u > 1 ? 1 : u);
+      var px = g.ax + abx * u, py = g.ay + aby * u;
+      var dx = b.x - px, dy = b.y - py;
+      var dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist >= BALL_R) continue;
+      var nx, ny;
+      if (dist > 1e-6){ nx = dx / dist; ny = dy / dist; }
+      else { var L = Math.sqrt(len2); nx = -aby / L; ny = abx / L; }
+      b.x = px + nx * BALL_R; b.y = py + ny * BALL_R;
+      var vn = b.vx * nx + b.vy * ny;
+      if (vn < 0){
+        b.vx -= (1 + REST) * vn * nx; b.vy -= (1 + REST) * vn * ny;
+        var vn2 = b.vx * nx + b.vy * ny;   /* the bumper fires: minimum outgoing speed */
+        if (vn2 < BUMPER_OUT){ b.vx += (BUMPER_OUT - vn2) * nx; b.vy += (BUMPER_OUT - vn2) * ny; }
+        if (-vn > 25) sim.counts.bounces++;
+      }
+      }
+    }
+  }
+
+  function substep(h){
+    var i;
+    /* Study 006, delta 2: the redeal glide advances only during
+       the transition's glide phase (after the linework has
+       faded out, before it fades back in) */
+    if (sim.transT >= FADE_OUT_S && sim.transT < FADE_OUT_S + MORPH_S && sim.morphT < MORPH_S){
+      sim.morphT = Math.min(MORPH_S, sim.morphT + h);
+      var k = smooth(sim.morphT / MORPH_S);
+      for (i = 0; i < sim.dots.length; i++){
+        var d = sim.dots[i];
+        d.mx = d.fx + (d.tx - d.fx) * k;
+        d.my = d.fy + (d.ty - d.fy) * k;
+        if (d.fin) d.al = d.alF + (1 - d.alF) * k;   /* added dots fade in as they glide out */
+      }
+      for (i = 0; i < sim.dying.length; i++){
+        var dd = sim.dying[i];
+        dd.mx = dd.fx + (dd.tx - dd.fx) * k;
+        dd.my = dd.fy + (dd.ty - dd.fy) * k;
+        dd.al = dd.alF * (1 - k);                    /* dropped dots fade out into the centre */
+      }
+      if (sim.morphT >= MORPH_S){
+        sim.dying = [];
+        for (i = 0; i < sim.dots.length; i++){ sim.dots[i].fin = false; sim.dots[i].al = 1; }
+      }
+    }
+    /* the wander: slow phase-shifted sines, 23s across / 17s down
+       (the Sporadic room's periods, study 118), composed over the
+       morph position every substep */
+    for (i = 0; i < sim.dots.length; i++){
+      var wd = sim.dots[i];
+      var wv = spiralWave(wd.tx, wd.ty, sim.wave.phase);   /* Study 021,
+                                                      change 2 (its phase
+                                                      stepped and reversing
+                                                      in 022): the spiral
+                                                      wave, a function of
+                                                      the dot's SETTLED
+                                                      seat and the sim's
+                                                      current wave phase,
+                                                      composed over the
+                                                      morph position
+                                                      alongside the wander */
+      wd.x = wd.mx + WA * Math.sin(sim.ct * (6.2831853 / 23) + wd.wp) + wv[0];
+      wd.y = wd.my + WA * Math.sin(sim.ct * (6.2831853 / 17) + wd.wq) + wv[1];
+    }
+    for (i = 0; i < sim.dying.length; i++){
+      var yd = sim.dying[i];
+      var yv = spiralWave(yd.tx, yd.ty, sim.wave.phase);   /* dying dots target the
+                                                      centre, so r ~ 0 and
+                                                      the guard gives them
+                                                      no wave offset */
+      yd.x = yd.mx + WA * Math.sin(sim.ct * (6.2831853 / 23) + yd.wp) + yv[0];
+      yd.y = yd.my + WA * Math.sin(sim.ct * (6.2831853 / 17) + yd.wq) + yv[1];
+    }
+    /* Study 006, delta 2: while the transition runs the balls
+       are PAUSED — positions and velocities held exactly, no
+       gravity, no collision, no wrap; the drop resumes with
+       the pre-pause velocity when the fade-in completes.
+       Study 023: the balls are paused the same way during
+       sim.loopWait (the round complete, the fade held back
+       until an in-flight bloom finishes) — so no pass, and
+       no new centre trigger, can occur during the wait */
+    if (sim.transT < 0 && !sim.loopWait){
+      for (i = 0; i < sim.balls.length; i++) stepBall(sim.balls[i], h);
+    }
+  }
+
+  /* one ball's physics for one substep: gravity, clamp, move,
+     bumper collisions, centre-based wrap on all four edges, the
+     loop trigger (Study 021: all seven balls, PASSES_PER_ROUND
+     falls each) and the centre-bloom trigger. Balls never
+     interact with each other. */
+  function stepBall(b, h){
+    b.vy += G * h;
+    var sp = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
+    if (sp > 700){ b.vx *= 700 / sp; b.vy *= 700 / sp; }
+    b.x += b.vx * h; b.y += b.vy * h;
+    collide(b);
+    if (!b.live){ if (b.y > 0) b.live = true; return; }
+    /* centre-based wrap on the sides and the top (001,
+       unchanged); the bottom is Study 007's fresh drop */
+    if (b.y > H){                     /* out the bottom -> a FRESH DROP
+                                         (Study 007): the pass counts
+                                         toward the loop tally (Study
+                                         021: toward this ball's
+                                         PASSES_PER_ROUND falls for the
+                                         round), then the ball respawns
+                                         at its own fixed entry slot at
+                                         the top (Study 019) with its
+                                         velocity reset to zero */
+      sim.counts.bottomWraps++;
+      b.passes++;                     /* Study 021, change 1: EVERY fall
+                                         counts toward this ball's round
+                                         tally (Studies 007-020 counted
+                                         only the first fall, gated by the
+                                         passed flag) */
+      if (b.passes >= PASSES_PER_ROUND) b.passed = true;
+      if (b.passed){
+        var allHome = true;
+        for (var q = 0; q < sim.balls.length; q++) if (!sim.balls[q].passed) allHome = false;
+        if (allHome){                 /* THE LOOP: all seven balls have
+                                         each fallen PASSES_PER_ROUND
+                                         times this round (Study 021,
+                                         change 1; a single fall each in
+                                         Studies 007-020) */
+          sim.counts.repositions++;
+          sim.counts.transitions++;
+          for (var q2 = 0; q2 < sim.balls.length; q2++){ sim.balls[q2].passed = false; sim.balls[q2].passes = 0; }
+          /* Study 006, delta 2: the loop no longer re-deals on
+             the spot — it starts the Sporadic-style transition
+             (linework fades out, dots glide to the new deal,
+             linework fades in) with the balls paused; the
+             redeal itself fires when the fade-out completes
+             (see sim.step).
+             Study 023: the four-fall condition is met NOW and
+             the round is counted now — but if a bloom is in
+             flight (or one is queued behind it), the fade does
+             NOT start over it: sim.loopWait holds the balls
+             paused until the bloom system is fully idle, and
+             sim.step starts the transition at that moment.
+             The wait is at most the bloom's remaining course
+             (<= 3.45s; in the extreme, plus one queued bloom's
+             course), and no pass can occur during it because
+             the balls are paused. */
+          if (sim.bloomT >= 0 || sim.bloomPending) sim.loopWait = true;
+          else { sim.transT = 0; sim.pendingDeal = true; }
+        }
+      }
+      b.x = b.slotX;                  /* Study 019: the ball's own fixed
+                                         entry slot from the two-bank
+                                         table, parted around the centre
+                                         (Study 018: an even grid with a
+                                         slot at dead centre; Studies
+                                         007-017: entry dealt in the
+                                         central band) */
+      b.y = -BALL_R - 2;              /* just above the top edge, where
+                                         the old wrap re-entered */
+      b.vx = 0; b.vy = 0;             /* velocity RESET — a fresh drop
+                                         from rest, no carried motion */
+      b.live = false;                 /* not live again until it is
+                                         back inside the frame */
+      sim.respawnLog.push({ x: b.x, y: b.y, vx: b.vx, vy: b.vy });
+    } else if (b.y < 0){              /* out the top -> back in the bottom, no re-deal */
+      b.y += H;
+      sim.counts.topWraps++;
+    }
+    if (b.x > W){ b.x -= W; sim.counts.sideWraps++; }
+    else if (b.x < 0){ b.x += W; sim.counts.sideWraps++; }
+    /* the centre bloom (delta 3): the ball's centre within
+       CENTER_R of the frame's exact centre fires the bloom; the
+       trigger re-arms only after the ball has left the zone.
+       Study 013: CENTER_R = 14, its own constant — through
+       Study 012 the zone radius was BALL_R (7px) */
+    var cdx = b.x - W / 2, cdy = b.y - H / 2, cd = Math.sqrt(cdx * cdx + cdy * cdy);
+    if (cd <= CENTER_R){
+      if (b.cArm){
+        b.cArm = false;
+        /* Study 023: a trigger NEVER cuts a running bloom.
+           With no bloom in flight it starts one; with one in
+           flight it queues (bloomPending) and its bloom starts
+           the instant the running bloom completes its full
+           course. Study 022 reset bloomT = 0 here
+           unconditionally, wiping the in-flight wavefronts
+           mid-crossing — the main cutter the diagnosis found
+           (item (c) in the header). Multiple triggers inside
+           one bloom collapse into a single queued bloom. */
+        if (sim.bloomT >= 0) sim.bloomPending = true;
+        else { sim.bloomT = 0; sim.bloomStarts++; }
+        sim.counts.centers++;
+      }
+    } else if (cd > CENTER_R + 4) b.cArm = true;
+  }
+
+  /* the centre bloom's flare on an element d px from the centre:
+     a wavefront expanding at BLOOM_SPEED flares each element as
+     the band passes it, then it settles back (visual only).
+     Study 016: a second wavefront — the echo — follows the
+     primary at the same speed, BLOOM_ECHO_DELAY seconds behind
+     it and at BLOOM_ECHO_AMP of its strength, so each bloom
+     reads as two rings rolling out from the centre */
+  sim.flareAt = function(d){
+    if (sim.bloomT < 0) return 0;
+    var p = (sim.bloomT * BLOOM_SPEED - d) / BLOOM_W;
+    var f = (p > 0 && p < 1) ? Math.sin(Math.PI * p) : 0;
+    var et = sim.bloomT - BLOOM_ECHO_DELAY;
+    if (et > 0){
+      var q = (et * BLOOM_SPEED - d) / BLOOM_W;
+      if (q > 0 && q < 1) f += BLOOM_ECHO_AMP * Math.sin(Math.PI * q);
+    }
+    return f;
+  };
+
+  /* Study 023, change 2: the wave keeps its OWN time.
+     advanceWave(dt) accumulates the frame's dt into
+     sim.waveT and computes every stage boundary, glide
+     and flip draw from waveT alone. Study 022 drove this
+     same state machine off sim.ct — the shared colour
+     clock that also times the palette, the per-dot wander
+     and the star's twinkle — evaluated inside the same
+     step() call that advances the bloom clock and the
+     transition clock; the wave had no time of its own.
+     Here the detachment is structural: this function
+     never reads sim.ct, sim.bloomT or sim.transT, and
+     nothing in the bloom, trigger or transition code
+     reads or writes sim.waveT, so blooms, ball pauses
+     and redeal transitions can neither advance, hold,
+     reset nor be waited on by the wave's clock, and a
+     reversal is decided solely at a wave-stage boundary
+     on wave time. The state machine itself is 022's,
+     unchanged: at the moment each glide begins, the
+     direction flips with probability WAVE_FLIP_P on the
+     dedicated wave RNG (waveRng, seeded WAVE_SEED — the
+     deal/respawn stream is never touched); the glide
+     then carries the phase by dir x one stage,
+     smoothstep-eased. Every glide is recorded in
+     sim.waveLog (t = the wave time the glide begins).
+     Study 023, change 3: a slot's length is no longer
+     fixed. When the slot's draw flips the direction, the
+     slot's glide is a TURN — WAVE_TURN_GLIDE_S long on
+     the quintic smootherstep (slope and curvature zero
+     at both ends) — so slot boundaries are accumulated
+     in w.slotStart instead of read off a 3.6s grid, and
+     each waveLog entry records its glide length and turn
+     flag. Why: the diagnosis in the header — 022's phase
+     position and velocity were already continuous (no
+     snap; the boundary steps were the stillest in the
+     run), but its phase acceleration snapped by
+     ~13 rad/s^2 at every glide join, and a flip glide
+     retraced the previous glide's exact path at full
+     speed after 3s of stillness, which is what read as
+     a cut. The turn's peak phase velocity is 62.5% of
+     an ordinary glide's: the turn is never the fastest
+     motion in the piece. */
+  function advanceWave(dt){
+    sim.waveT += dt;
+    var w = sim.wave;
+    function drawFlip(){
+      var flipped = waveRng() < WAVE_FLIP_P;
+      if (flipped) w.dir = -w.dir;
+      w.turn = flipped;   /* Study 023, change 3: a flip makes this
+                             slot's glide a TURN — longer, and eased
+                             on the quintic smootherstep */
+      w.glideLen = flipped ? WAVE_TURN_GLIDE_S : WAVE_GLIDE_S;
+      w.drawn = true;
+      sim.waveLog.push({ t: w.slotStart + WAVE_HOLD_S, from: w.stage, to: w.stage + w.dir, dir: w.dir, flipped: flipped, turn: flipped, glide: w.glideLen });
+    }
+    while (sim.waveT >= w.slotStart + WAVE_HOLD_S + (w.drawn ? w.glideLen : WAVE_TURN_GLIDE_S)){
+      if (!w.drawn) drawFlip();
+      w.stage += w.dir;
+      w.slotStart += WAVE_HOLD_S + w.glideLen;
+      w.slot++;
+      w.drawn = false;
+      w.turn = false;
+      w.glideLen = WAVE_GLIDE_S;
+    }
+    var f = sim.waveT - w.slotStart;
+    if (f >= WAVE_HOLD_S && !w.drawn) drawFlip();
+    if (f < WAVE_HOLD_S) w.phase = w.stage * (6.2831853 / WAVE_STEPS);
+    else {
+      var u = (f - WAVE_HOLD_S) / w.glideLen;
+      var e = w.turn ? smootherstep(u) : smooth(u);
+      w.phase = (w.stage + w.dir * e) * (6.2831853 / WAVE_STEPS);
+    }
+  }
+
+  sim.step = function(dt){
+    sim.t += dt; sim.ct += dt;
+    advanceWave(dt);   /* Study 023, change 2: the wave advances on its
+                        OWN clock (sim.waveT), detached from sim.ct and
+                        from everything the bloom and transition
+                        systems do */
+    /* Study 023: the bloom clock — a started bloom ALWAYS completes
+       its full course (BLOOM_END + BLOOM_ECHO_DELAY = 3.45s: primary
+       and echo both finish their crossing). On completion, a queued
+       trigger (bloomPending) chains straight into the next bloom;
+       only with nothing queued does the clock idle. Nothing else in
+       the sim may reset, cut or hold this clock. */
+    if (sim.bloomT >= 0){
+      sim.bloomT += dt;
+      if (sim.bloomT > BLOOM_END + BLOOM_ECHO_DELAY){
+        if (sim.bloomPending){ sim.bloomPending = false; sim.bloomT = 0; sim.bloomStarts++; }
+        else sim.bloomT = -1;
+      }
+    }
+    /* Study 023: a round that met its four-fall condition while a
+       bloom was in flight waits here — balls paused — until the
+       bloom system is fully idle; only then does the fade begin. */
+    if (sim.loopWait && sim.bloomT < 0 && !sim.bloomPending){
+      sim.loopWait = false;
+      sim.transT = 0;
+      sim.pendingDeal = true;
+    }
+    /* Study 006, delta 2: the loop transition. Sim time runs
+       through it (the pause is real time); the redeal fires
+       the moment the fade-out phase completes, so the dots
+       glide with no linework drawn; the fade multiplier is
+       recomputed here for the draw loop. */
+    if (sim.transT >= 0){
+      sim.transT += dt;
+      sim.stats.pausedTime += dt;
+      if (sim.pendingDeal && sim.transT >= FADE_OUT_S){
+        sim.pendingDeal = false;
+        sim.deal(false);              /* the redeal: new web built,
+                                         dots start their glide */
+      }
+      if (sim.transT < FADE_OUT_S) sim.lineAlpha = 1 - sim.transT / FADE_OUT_S;
+      else if (sim.transT < FADE_OUT_S + MORPH_S) sim.lineAlpha = 0;
+      else if (sim.transT < TRANS_S) sim.lineAlpha = (sim.transT - FADE_OUT_S - MORPH_S) / FADE_IN_S;
+      else { sim.transT = -1; sim.lineAlpha = 1; }
+    }
+    var n = Math.max(1, Math.round(dt / SUB_H)), h = dt / n, i;
+    for (i = 0; i < n; i++) substep(h);
+  };
+  return sim;
+}
+
+/* ---------------- browser rendering ---------------- */
+if (typeof document !== 'undefined'){
+  var cv = document.getElementById('c'), ctx = cv.getContext('2d');
+  var sim = createSim(SEED);
+  /* deterministic fast-forward for stills: ?ff=SECONDS steps the sim
+     in fixed increments before the first frame is drawn */
+  var ff = 0, m = /[?&#]ff=([0-9.]+)/.exec(location.href);
+  if (m){ ff = parseFloat(m[1]); var n = Math.round(ff / (1 / 240)); for (var i = 0; i < n; i++) sim.step(1 / 240); }
+  /* still-staging hook only: ?bloom=SECONDS places a ball at the
+     centre so the real centre-zone rule fires, then fast-forwards
+     until the bloom is SECONDS old. The shipped study triggers
+     the bloom by the centre-zone rule alone. */
+  var bm = /[?&#]bloom=([0-9.]+)/.exec(location.href);
+  if (bm){
+    var bT = parseFloat(bm[1]);
+    var bb = sim.balls[0];
+    var guard = 0;
+    while (guard++ < 240 * 30 && !(sim.counts.centers > 0 && sim.bloomT >= bT)){
+      if (sim.counts.centers === 0 && guard % 240 === 1){
+        bb.x = W / 2; bb.y = H / 2; bb.vx = 0; bb.vy = 0; bb.live = true;
+      }
+      sim.step(1 / 240);
+    }
+  }
+  window.__plinko = sim;
+
+  function draw(){
+    var i, s;
+    ctx.fillStyle = ROOM; ctx.fillRect(0, 0, W, H);
+    ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+    for (i = 0; i < sim.segs.length; i++){
+      if (sim.lineAlpha <= 0.001) break;   /* Study 006, delta 2: the
+                                              linework is fully faded
+                                              out (redeal glide phase) */
+      s = sim.segs[i];
+      var spans = sim.segSpans(i);   /* Study 005: draw the split spans */
+      if (!spans.length) continue;
+      var A0 = sim.dots[s[0]], B0 = sim.dots[s[1]];
+      var ca0 = pcolMix(s[0], A0.ci, sim.ct), cb0 = pcolMix(s[1], B0.ci, sim.ct);
+      for (var spi = 0; spi < spans.length; spi++){
+        var g = spans[spi];
+        var ca = ca0, cb = cb0;
+        var mdx = (g.ax + g.bx) / 2 - W / 2, mdy = (g.ay + g.by) / 2 - H / 2;
+        var bf = sim.flareAt(Math.sqrt(mdx * mdx + mdy * mdy));
+        if (bf > 0){ /* the bloom lifts the line toward white in its own colours */
+          ca = ca.map(function(v){ return Math.round(v + (255 - v) * 0.6 * bf); });
+          cb = cb.map(function(v){ return Math.round(v + (255 - v) * 0.6 * bf); });
+        }
+        var gr = ctx.createLinearGradient(g.ax, g.ay, g.bx, g.by);
+        gr.addColorStop(0, 'rgba(' + ca[0] + ',' + ca[1] + ',' + ca[2] + ',' + ((0.85 + 0.15 * bf) * sim.lineAlpha) + ')');
+        gr.addColorStop(1, 'rgba(' + cb[0] + ',' + cb[1] + ',' + cb[2] + ',' + ((0.85 + 0.15 * bf) * sim.lineAlpha) + ')');
+        ctx.strokeStyle = gr;
+        ctx.lineWidth = 2.4 + 1.6 * bf;
+        ctx.beginPath(); ctx.moveTo(g.ax, g.ay); ctx.lineTo(g.bx, g.by); ctx.stroke();
+        ctx.lineWidth = 2.4;
+      }
+    }
+    var allDots = sim.dots.concat(sim.dying);
+    for (i = 0; i < allDots.length; i++){
+      var d = allDots[i], c = pcolMix(i, d.ci, sim.ct);
+      ctx.globalAlpha = (typeof d.al === 'number') ? d.al : 1;
+      var ddx = d.x - W / 2, ddy = d.y - H / 2, df = sim.flareAt(Math.sqrt(ddx * ddx + ddy * ddy));
+      if (df > 0) c = c.map(function(v){ return Math.round(v + (255 - v) * 0.6 * df); });
+      ctx.fillStyle = 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+      ctx.beginPath(); ctx.arc(d.x, d.y, 5 + 2.2 * df, 0, 6.2831853); ctx.fill();
+      ctx.fillStyle = ROOM;
+      ctx.beginPath(); ctx.arc(d.x, d.y, 2, 0, 6.2831853); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    /* the balls (Study 004): kin of the field dots — clean
+       filled discs at BALL_R (5, the dots' own draw radius, in
+       004-007; 7 since Study 008, change 1, so they stand out
+       from the dots), each in its OWN gradient colour: ball i
+       rides the field's colour clock (pcolMix) from its own offset
+       co = i * 6/7, so the seven balls wear seven different colours
+       at every moment, shifting together. Each gets the dots' own
+       minimal treatment — a room-coloured core scaled with the
+       ball (0.4 x BALL_R: 2px at r5, 2.8px at r7). */
+    for (i = 0; i < sim.balls.length; i++){
+      var b = sim.balls[i];
+      var bc = pcolMix(0, b.co, sim.ct);
+      ctx.fillStyle = 'rgb(' + bc[0] + ',' + bc[1] + ',' + bc[2] + ')';
+      ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R, 0, 6.2831853); ctx.fill();
+      ctx.fillStyle = ROOM;
+      ctx.beginPath(); ctx.arc(b.x, b.y, BALL_R * 0.4, 0, 6.2831853); ctx.fill();
+    }
+    /* Study 020: the target star — drawn LAST of the world,
+       over field, bloom and balls (the forefront), and
+       unconditionally, so it stays lit through blooms and
+       redeal transitions. A four-point sparkle star in
+       semi-transparent white light at the frame's exact
+       centre, STAR_R = CENTER_R so it exactly marks the
+       target zone. Its glow is the dots' own, in white:
+       layered flat shapes (three concentric star layers as
+       the falloff) plus the dots' flare response at the
+       centre — radius + 2.2 x flareAt(0), brightness
+       x (1 + 0.6 x flareAt(0)) — under the additive
+       'lighter' composite, so a ball passing the centre
+       blends its colour with the white instead of being
+       covered by it. The twinkle is a pure function of
+       sim.ct: alpha +/-13% and radius +/-5% on a 2.2s
+       cycle, with a +5% alpha shimmer at 0.63s. */
+    (function(){
+      var sf = sim.flareAt(0);
+      var tw = Math.sin(6.2831853 * sim.ct / STAR_TWINKLE_S);
+      var aMul = (1 + 0.13 * tw + 0.05 * Math.sin(6.2831853 * sim.ct / 0.63 + 1.7)) * (1 + 0.6 * sf);
+      var sR = (STAR_R + 2.2 * sf) * (1 + 0.05 * tw);
+      function starPath(r){
+        var w = 0.10 * r;
+        ctx.beginPath();
+        ctx.moveTo(W / 2, H / 2 - r);
+        ctx.quadraticCurveTo(W / 2 + w, H / 2 - w, W / 2 + r, H / 2);
+        ctx.quadraticCurveTo(W / 2 + w, H / 2 + w, W / 2, H / 2 + r);
+        ctx.quadraticCurveTo(W / 2 - w, H / 2 + w, W / 2 - r, H / 2);
+        ctx.quadraticCurveTo(W / 2 - w, H / 2 - w, W / 2, H / 2 - r);
+        ctx.closePath();
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = Math.min(1, STAR_ALPHA * 0.16 * aMul); starPath(sR * 1.55); ctx.fill();
+      ctx.globalAlpha = Math.min(1, STAR_ALPHA * 0.30 * aMul); starPath(sR * 1.24); ctx.fill();
+      ctx.globalAlpha = Math.min(1, STAR_ALPHA * aMul);        starPath(sR);        ctx.fill();
+      ctx.restore();
+    })();
+    ctx.fillStyle = 'rgba(232,226,212,0.55)';
+    ctx.font = '13px "DejaVu Sans Mono", monospace';
+    ctx.fillText('PLINKO GEOMETRIES \u2014 STUDY 023', 14, H - 30);
+    ctx.fillStyle = 'rgba(232,226,212,0.4)';
+    ctx.font = '11px "DejaVu Sans Mono", monospace';
+    ctx.fillText('bounces ' + sim.counts.bounces + ' \u00b7 passes ' + sim.counts.bottomWraps + ' \u00b7 loops ' + sim.counts.repositions + ' \u00b7 centers ' + sim.counts.centers + ' \u00b7 base points ' + sim.nBase, 14, H - 12);
+  }
+
+  var last = -1;
+  function frame(now){
+    if (last < 0) last = now;
+    var dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (dt > 0) sim.step(dt);
+    draw();
+    requestAnimationFrame(frame);
+  }
+  draw();
+  /* ?still=1 is a still-staging parameter: it holds the exact
+     pre-stepped frame (?ff= / ?bloom=) instead of starting the
+     animation loop, so captures show the stated sim instant */
+  if (!/[?&#]still=1/.test(location.href)) requestAnimationFrame(frame);
+}
+
+if (typeof module !== 'undefined' && module.exports){
+  module.exports = { createSim: createSim, PAL: PAL, W: W, H: H, BALL_R: BALL_R, CENTER_R: CENTER_R, CENTER_CLEAR_R: CENTER_CLEAR_R, NBALLS: NBALLS, OPEN_R: OPEN_R, SEED: SEED, BASE_LO: BASE_LO, BASE_HI: BASE_HI, BLOOM_SPEED: BLOOM_SPEED, BLOOM_W: BLOOM_W, BLOOM_ECHO_DELAY: BLOOM_ECHO_DELAY, BLOOM_ECHO_AMP: BLOOM_ECHO_AMP, BUMPER_OUT: BUMPER_OUT, SPLIT_GAP: SPLIT_GAP, SPLIT_MIN_HALF: SPLIT_MIN_HALF, FIELD_ZOOM: FIELD_ZOOM, WEDGE_MOUTH: WEDGE_MOUTH, WEDGE_TRIM_MAX: WEDGE_TRIM_MAX, WEDGE_TRIM_FRAC: WEDGE_TRIM_FRAC, FADE_OUT_S: FADE_OUT_S, FADE_IN_S: FADE_IN_S, TRANS_S: TRANS_S, MORPH_S: MORPH_S, entrySlot: entrySlot, ENTRY_SLOTS: ENTRY_SLOTS, PASSES_PER_ROUND: PASSES_PER_ROUND, WAVE_AMP: WAVE_AMP, WAVE_ARMS: WAVE_ARMS, WAVE_PERIOD_S: WAVE_PERIOD_S, WAVE_TWIST_PX: WAVE_TWIST_PX, WAVE_HOLD_S: WAVE_HOLD_S, WAVE_GLIDE_S: WAVE_GLIDE_S, WAVE_TURN_GLIDE_S: WAVE_TURN_GLIDE_S, WAVE_STEPS: WAVE_STEPS, WAVE_FLIP_P: WAVE_FLIP_P, WAVE_SEED: WAVE_SEED, spiralWave: spiralWave, STAR_R: STAR_R, STAR_ALPHA: STAR_ALPHA, STAR_TWINKLE_S: STAR_TWINKLE_S, pcolMix: pcolMix, ballColorAt: function(i, ct){ return pcolMix(0, i * (6 / NBALLS), ct); } };
+}
+</script>
+</body>
+</html>
